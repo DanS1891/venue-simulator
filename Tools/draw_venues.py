@@ -398,7 +398,116 @@ def bunker():
     return s
 
 
-for name, fn in (("warehouse", warehouse), ("hall", hall), ("basement", basement), ("festival", festival), ("bunker", bunker),
+# Pillars for the Depot (WHP-style) scene. Same formula in Source/VenueScene.cpp.
+def depot_pillars():
+    out = []
+    for k in range(5):
+        u = (1 - k / 5) ** 1.6                 # 1 = nearest, ~0 = by the stage
+        off = 95 + u * 390
+        w = 10 + u * 46
+        top = 172 - u * 150
+        bottom = 245 + u * 190
+        out.append((off, w, top, bottom, u))
+    return out
+
+
+def depot():
+    """Inspired by a huge railway-depot rave: concrete pillars marching to a bright stage."""
+    s, c = surface()
+    vy = 205
+    rnd = random.Random(21)
+    vgrad(c, [(0, (0.05, 0.05, 0.05, 1)), (0.45, (0.08, 0.09, 0.09, 1)), (1, (0.04, 0.045, 0.045, 1))])
+    c.paint()
+    # bright stage end and haze
+    glow(c, VX, vy, 420, (0.55, 0.68, 0.64), 0.35)
+    vgrad(c, [(0, (0.75, 0.85, 0.82, 0.9)), (1, (0.45, 0.55, 0.52, 0.9))], 150, 245)
+    c.rectangle(395, 150, 250, 95)
+    c.fill()
+    glow(c, VX, 200, 160, (0.95, 1.0, 0.98), 0.55)
+    # stage lamp rows
+    for row, y in enumerate((156, 170)):
+        for i in range(14):
+            x = 405 + i * 17.5 + (row * 8)
+            glow(c, x, y, 7, (1, 1, 1), 0.7)
+    # roof: dark slab with longitudinal beams to the stage
+    vgrad(c, [(0, (0.03, 0.03, 0.03, 1)), (1, (0.09, 0.09, 0.09, 1))], 0, 150)
+    poly(c, [(0, 0), (W, 0), (VX + 125, 150), (VX - 125, 150)])
+    c.fill()
+    c.set_source_rgba(0.16, 0.14, 0.12, 1)
+    for k in (-1, 1):
+        for off in (40, 140, 260):
+            c.set_line_width(5)
+            c.move_to(VX + k * off * 3.2, -10)
+            c.line_to(VX + k * off * 0.35, 150)
+            c.stroke()
+    pillars = depot_pillars()
+    # cross girders between each pillar pair + lamp rows hanging from them
+    for off, w, top, bottom, u in pillars:
+        c.set_source_rgba(0.12, 0.11, 0.10, 1)
+        c.rectangle(VX - off - w / 2, top - 8 - u * 10, 2 * off + w, 10 + u * 14)
+        c.fill()
+        c.set_source_rgba(0.25, 0.22, 0.18, 0.6)
+        c.rectangle(VX - off - w / 2, top - 8 - u * 10, 2 * off + w, 2)
+        c.fill()
+        n = int(6 + u * 6)
+        for i in range(n):
+            x = VX - off * 0.8 + (2 * off * 0.8) * i / max(n - 1, 1)
+            y = top + 8 + u * 8
+            c.set_source_rgb(0.05, 0.05, 0.05)
+            c.rectangle(x - 3 - u * 6, y - 4 - u * 5, 6 + u * 12, 8 + u * 10)
+            c.fill()
+            c.set_source_rgba(0.6, 0.65, 0.65, 0.5)
+            c.rectangle(x - 2 - u * 4, y + 2 + u * 3, 4 + u * 8, 2)
+            c.fill()
+    # haze band
+    vgrad(c, [(0, (0.6, 0.72, 0.68, 0)), (0.5, (0.6, 0.72, 0.68, 0.18)), (1, (0.6, 0.72, 0.68, 0))], 120, 330)
+    c.rectangle(0, 120, W, 210)
+    c.fill()
+    # pillars (draw far to near)
+    for off, w, top, bottom, u in reversed(pillars):
+        for k in (-1, 1):
+            x = VX + k * off
+            vgrad(c, [(0, (0.32, 0.31, 0.29, 1)), (0.5, (0.42, 0.42, 0.40, 1)), (1, (0.18, 0.18, 0.17, 1))], top, bottom)
+            c.rectangle(x - w / 2, top, w, bottom - top)
+            c.fill()
+            # shade on the outer face, lit inner face
+            c.set_source_rgba(0, 0, 0, 0.35)
+            c.rectangle(x - w / 2 if k < 0 else x, top, w / 2, bottom - top)
+            c.fill()
+            c.set_source_rgba(0.8, 0.9, 0.88, 0.10 + 0.15 * (1 - u))
+            inner = x + w / 2 - 2 if k < 0 else x - w / 2
+            c.rectangle(inner, top, 2, bottom - top)
+            c.fill()
+            # fixture bracket where pillar meets roof
+            c.set_source_rgb(0.06, 0.06, 0.06)
+            fx = x + k * -1 * (w / 2 + 4 + u * 6)
+            c.rectangle(fx - 5 - u * 7, top + 2, 10 + u * 14, 8 + u * 10)
+            c.fill()
+    # hanging line-array speakers
+    for x, y, w, h in ((118, 92, 72, 84), (850, 92, 72, 84), (300, 186, 28, 40), (712, 186, 28, 40)):
+        c.set_source_rgb(0.03, 0.03, 0.035)
+        c.rectangle(x, y, w, h)
+        c.fill()
+        c.set_source_rgba(0.2, 0.2, 0.22, 0.6)
+        for i in range(1, 6):
+            c.rectangle(x, y + h * i / 6, w, 1)
+            c.fill()
+        c.set_source_rgb(0.04, 0.04, 0.04)
+        c.rectangle(x + w / 2 - 1, 0 if y < 120 else y - 40, 2, y - (0 if y < 120 else y - 40))
+        c.fill()
+    # DJ deck
+    c.set_source_rgb(0.02, 0.02, 0.02)
+    c.rectangle(450, 236, 140, 12)
+    c.fill()
+    # floor
+    vgrad(c, [(0, (0.10, 0.11, 0.11, 1)), (1, (0.03, 0.03, 0.03, 1))], 245, H)
+    poly(c, [(VX - 130, 245), (VX + 130, 245), (W + 200, H), (-200, H)])
+    c.fill()
+    vignette(c, 0.7)
+    return s
+
+
+for name, fn in (("warehouse", warehouse), ("hall", hall), ("basement", basement), ("festival", festival), ("bunker", bunker), ("depot", depot),
                  ("phone", phone), ("car", car), ("laptop", laptop)):
     fn().write_to_png(f"{OUT}/{name}.png")
     print(name)

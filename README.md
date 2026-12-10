@@ -1,15 +1,16 @@
-# Venue Simulator (v0.3)
+# Venue Simulator (v0.4)
 
 A VST3 plugin for Ableton. Pick a venue, see it, and hear your track as if it's
 playing there: through a big PA, in that room, from where you're standing. The
-lights and the crowd move in time with Ableton's tempo, and everything stops
+lights, the DJ and the crowd move in time with Ableton's tempo (with a few people
+wandering through), and everything stops
 when you stop Ableton.
 
 ## What's inside
 
 | Control | What it does |
 |---|---|
-| **Venue** | Concrete Warehouse, Industrial Hall, Basement Club, Festival Stage, Derelict Bunker (gritty) |
+| **Venue** | Concrete Warehouse, Depot (Warehouse Project style), Industrial Hall, Basement Club, Festival Stage, Derelict Bunker (gritty) |
 | **Check on** | Phone, Car, Laptop: hear how the track translates off the big rig |
 | **Where you're standing** | Front / Middle / Back presets, or **drag YOU ARE HERE** anywhere in the crowd (left/right too) |
 | **Crowd** | Empty to rammed. More people means less reverb, softer highs and more dancers |
@@ -23,6 +24,9 @@ when you stop Ableton.
 | **Show** | Classic, Lasers, Scanners, Blinders, Dark |
 | **Strobe** | Off, White, Colour, Colour burst (visual only) |
 | **Darkness** | Turns the house lights down, all the way to pitch black |
+| **Phones** | How many people are filming the DJ |
+| **Flashes** | How often their camera flashes fire at the stage |
+| **Pillar lights** | Warehouse and Depot: lights where the pillars meet the roof. All together, Run, Run & back, Flash, Alternate, Random |
 | **Loudness meter** | Short-term LUFS, peak, PA squash (how much the PA flattens your kicks) |
 
 Hover over any control in the plugin for a short explanation.

@@ -57,6 +57,7 @@ public:
 
     // Used by the test app to draw a frame at a given point in the music.
     void renderFrameForTest (double beat, bool playing);
+    void advanceForTest (float seconds) { scene.advance (seconds); }
 
 private:
     void timerCallback() override;
@@ -78,8 +79,11 @@ private:
 
     juce::ComboBox showBox, strobeBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> showAttach, strobeAttach;
-    juce::Slider darkness;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> darknessAttach;
+    juce::Slider darkness, phones, flashes;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> darknessAttach, phonesAttach, flashesAttach;
+    juce::ComboBox poleBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> poleAttach;
+    bool checkModeShown = false, polesShown = true;
 
     juce::TextButton loadCrowd { "LOAD YOUR OWN..." }, builtInCrowd { "BUILT-IN" };
     juce::Label crowdFileLabel;

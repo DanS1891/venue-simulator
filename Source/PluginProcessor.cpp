@@ -73,7 +73,7 @@ VenueSimProcessor::VenueSimProcessor()
     {
         for (int p = 0; p < numPositions; ++p)
         {
-            auto resName = juce::String (venues[v].id) + "_" + positionIds[p] + "_wav";
+            auto resName = juce::String (venues[v].irId != nullptr ? venues[v].irId : venues[v].id) + "_" + positionIds[p] + "_wav";
             int size = 0;
             auto* data = BinaryData::getNamedResource (resName.toRawUTF8(), size);
             auto& imp = impulses[(size_t) (v * numPositions + p)];
@@ -108,9 +108,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout VenueSimProcessor::createLay
     AudioProcessorValueTreeState::ParameterLayout layout;
 
     const StringArray venueNames { "Concrete Warehouse", "Industrial Hall", "Basement Club", "Festival Stage",
-                                   "Derelict Bunker", "Phone", "Car", "Laptop" };
-    StringArray showNames, strobeNames;
+                                   "Derelict Bunker", "Depot (WHP)", "Phone", "Car", "Laptop" };
+    StringArray showNames, strobeNames, poleNames;
     for (auto* n : lightShowNames) showNames.add (n);
+    for (auto* n : poleModeNames) poleNames.add (n);
     for (auto* n : strobeModeNames) strobeNames.add (n);
     StringArray colourNames;
     for (auto* c : lightColourNames)
@@ -146,6 +147,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout VenueSimProcessor::createLay
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "strobeMode", 1 }, "Strobe", strobeNames, 0));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "darkness", 1 }, "Darkness",
                     NormalisableRange<float> (0.0f, 1.0f), 0.3f, percent));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "phones", 1 }, "Phones",
+                    NormalisableRange<float> (0.0f, 1.0f), 0.3f, percent));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "flashes", 1 }, "Camera Flashes",
+                    NormalisableRange<float> (0.0f, 1.0f), 0.2f, percent));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "poleLights", 1 }, "Pillar Lights", poleNames, 3));
     return layout;
 }
 

@@ -14,14 +14,17 @@ public:
     struct Look
     {
         float distance = 0.5f, side = 0.0f, density = 0.6f, darkness = 0.3f;
+        float phones = 0.3f, flashes = 0.2f;
         juce::Colour light { 0xffff2a3a };
-        int show = 0, strobe = 0;
+        int show = 0, strobe = 0, poles = 3;
         bool studio = false;
     };
 
     void setVenue (int venueIndex);
     void setLook (const Look&);
     void setTempo (double beat, double bpm, bool playing, float energy, float audioLevel);
+    void advance (float seconds);       // moves the people walking through the crowd
+    bool hasPillarLights() const { return ! layout.poles.empty(); }
 
     // Called while the user drags the marker: distance 0..1 (front..back), side -1..1
     std::function<void (float distance, float side)> onMarkerMoved;
@@ -49,12 +52,24 @@ private:
         float crowdTop = 250.0f, crowdScale = 1.0f;
         bool hasCrowd = true;
         float hazeY = 150.0f;
+        juce::Point<float> dj;            // centre of the deck top
+        float djScale = 0.0f;             // 0 = no DJ
+        struct Pole { juce::Point<float> fixture, aim; float near; int row; };
+        std::vector<Pole> poles;          // lights where the pillars meet the roof
+        int poleRows = 0;
     };
 
     struct Person
     {
         float x, y, size, offset, bounce, shade;
-        int arms;   // 0 none, 1 left, 2 right, 3 both
+        int arms;            // 0 none, 1 left, 2 right, 3 both
+        float phoneRank;     // has a phone up if below the Phones amount
+        int id;
+    };
+
+    struct Walker
+    {
+        float x, t, vx, vt, phase;   // t = 0 front of crowd (by the stage) .. 1 nearest us
     };
 
     static Layout makeLayout (int venue);
@@ -69,6 +84,11 @@ private:
     void drawDarkShow (juce::Graphics&, float beatEnv);
     void drawStrobe (juce::Graphics&);
     void drawCrowd (juce::Graphics&, float beatEnv, float lightAmount);
+    void drawPerson (juce::Graphics&, const Person&, float beatEnv, float lightAmount, bool walking, float walkBob);
+    void drawPhone (juce::Graphics&, const Person&, float hx, float hy, float side);
+    void drawDJ (juce::Graphics&, float beatEnv);
+    void drawPillarLights (juce::Graphics&, float beatEnv);
+    void resetWalkers();
     void drawCheckModeExtras (juce::Graphics&, float beatEnv);
     void drawOverlay (juce::Graphics&);
 
@@ -86,4 +106,6 @@ private:
     Layout layout;
     juce::Image background;
     std::vector<Person> people;
+    std::vector<Walker> walkers;
+    float clock = 0.0f;
 };

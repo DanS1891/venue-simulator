@@ -235,6 +235,7 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
 
     for (int v = 0; v < numVenues; ++v)
     {
+        // buttons are stored by venue index; resized() lays them out in venueButtonOrder
         auto* b = venueButtons.add (new juce::TextButton (venues[v].button));
         b->onClick = [this, v] { setChoice ("venue", v); };
         b->setTooltip (juce::String (venues[v].name) + ": " + venues[v].blurb);
@@ -293,6 +294,27 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
                          "with only the light show and strobes. Great with the Dark show and a colour strobe.");
     darknessAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "darkness", darkness);
     addAndMakeVisible (darkness);
+
+    auto setupLinear = [this] (juce::Slider& sl, const char* id, const juce::String& tip,
+                               std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& att)
+    {
+        sl.setSliderStyle (juce::Slider::LinearHorizontal);
+        sl.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        sl.setColour (juce::Slider::trackColourId, juce::Colour (0xff55555c));
+        sl.setColour (juce::Slider::thumbColourId, juce::Colours::white);
+        sl.setTooltip (tip);
+        att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, sl);
+        addAndMakeVisible (sl);
+    };
+    setupLinear (phones, "phones", "Phones: how many people in the crowd are holding their phones up to film the DJ (visual only)", phonesAttach);
+    setupLinear (flashes, "flashes", "Camera flashes: how often the phones fire their flash at the DJ (visual only)", flashesAttach);
+
+    poleBox.addItemList ([] { juce::StringArray a; for (auto* n : poleModeNames) a.add (n); return a; }(), 1);
+    poleBox.setTooltip ("Pillar lights (Warehouse and Depot): lights where the pillars meet the roof, angled into the crowd.\n"
+                        "All together: pulse on the beat\nRun: chase from the stage towards you\nRun & back: chase out and back\n"
+                        "Flash: all hit on every beat\nAlternate: every other pillar swaps each beat\nRandom: a new random set every 8th note");
+    poleAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "poleLights", poleBox);
+    addAndMakeVisible (poleBox);
 
     loadCrowd.setTooltip ("Use your own crowd recording (WAV, MP3, FLAC or AIFF). It loops automatically, "
                           "plays into the room, and is remembered with your project.");
@@ -426,10 +448,25 @@ void VenueSimEditor::syncFromParameters()
         positionButtons[i]->setToggleState (near && ! check, juce::dontSendNotification);
         positionButtons[i]->setEnabled (! check);
     }
-    knobs[0].slider.setEnabled (! check);
-    knobs[1].slider.setEnabled (! check);
-    for (auto* c : std::initializer_list<juce::Component*> { &showBox, &strobeBox, &darkness, &loadCrowd, &builtInCrowd })
-        c->setEnabled (! check);
+    // Phone / car / laptop: hide everything that doesn't apply
+    const bool poles = ! check && scene.hasPillarLights();
+    if (check != checkModeShown || poles != polesShown)
+    {
+        checkModeShown = check;
+        polesShown = poles;
+        for (int k : { 0, 1 })
+        {
+            knobs[(size_t) k].slider.setVisible (! check);
+            knobs[(size_t) k].label.setVisible (! check);
+        }
+        for (auto* c : std::initializer_list<juce::Component*> { &showBox, &strobeBox, &darkness, &loadCrowd, &builtInCrowd,
+                                                                 &crowdFileLabel, &swatches, &phones, &flashes })
+            c->setVisible (! check);
+        for (auto* b : positionButtons)
+            b->setVisible (! check);
+        poleBox.setVisible (poles);
+        repaint();
+    }
     venueListen.setToggleState (! studio, juce::dontSendNotification);
     studioListen.setToggleState (studio, juce::dontSendNotification);
 
@@ -465,6 +502,7 @@ void VenueSimEditor::timerCallback()
     energy += (target - energy) * (float) juce::jmin (1.0, dt * 3.0);
 
     renderFrameForTest (beat, playing);
+    scene.advance ((float) dt);
     scene.setTempo (beat, bpm, playing, energy, proc.meterLevel.load());
     scene.repaint();
     meter.repaint();
@@ -482,6 +520,9 @@ void VenueSimEditor::renderFrameForTest (double beat, bool playing)
     look.show = (int) proc.apvts.getRawParameterValue ("lightShow")->load();
     look.strobe = (int) proc.apvts.getRawParameterValue ("strobeMode")->load();
     look.studio = studioListen.getToggleState();
+    look.phones = proc.apvts.getRawParameterValue ("phones")->load();
+    look.flashes = proc.apvts.getRawParameterValue ("flashes")->load();
+    look.poles = (int) proc.apvts.getRawParameterValue ("poleLights")->load();
     scene.setLook (look);
     scene.setTempo (beat, proc.hostBpm.load(), playing, playing ? 1.0f : 0.2f, 0.6f);
 
@@ -504,17 +545,31 @@ void VenueSimEditor::paint (juce::Graphics& g)
     g.setFont (font (11.0f, true));
     g.drawText ("VENUE", 22, sceneH + 12, 200, 14, juce::Justification::left);
     g.drawText ("CHECK ON", 630, sceneH + 12, 200, 14, juce::Justification::left);
-    g.drawText ("WHERE YOU'RE STANDING", 22, sceneH + 88, 300, 14, juce::Justification::left);
-    g.drawText ("LIGHT COLOUR", 22, sceneH + 152, 200, 14, juce::Justification::left);
-    g.drawText ("SHOW", 22, sceneH + 208, 100, 14, juce::Justification::left);
-    g.drawText ("STROBE", 170, sceneH + 208, 100, 14, juce::Justification::left);
-    g.drawText ("DARKNESS", 318, sceneH + 208, 100, 14, juce::Justification::left);
-    g.drawText ("CROWD SOUND", 22, sceneH + 264, 200, 14, juce::Justification::left);
     g.drawText ("LISTEN", 846, sceneH + 88, 200, 14, juce::Justification::left);
+    if (! checkModeShown)
+    {
+        g.drawText ("WHERE YOU'RE STANDING", 22, sceneH + 88, 300, 14, juce::Justification::left);
+        g.drawText ("LIGHT COLOUR", 22, sceneH + 152, 200, 14, juce::Justification::left);
+        g.drawText ("SHOW", 22, sceneH + 208, 100, 14, juce::Justification::left);
+        g.drawText ("STROBE", 170, sceneH + 208, 100, 14, juce::Justification::left);
+        g.drawText ("DARKNESS", 318, sceneH + 208, 100, 14, juce::Justification::left);
+        g.drawText ("CROWD SOUND", 22, sceneH + 264, 200, 14, juce::Justification::left);
+        g.drawText ("PHONES", 486, sceneH + 208, 100, 14, juce::Justification::left);
+        g.drawText ("FLASHES", 596, sceneH + 208, 100, 14, juce::Justification::left);
+        if (polesShown)
+            g.drawText ("PILLAR LIGHTS", 706, sceneH + 208, 120, 14, juce::Justification::left);
 
-    g.setFont (font (10.5f));
-    g.setColour (textDim.withAlpha (0.6f));
-    g.drawText ("or drag YOU ARE HERE in the picture", 180, sceneH + 88, 260, 14, juce::Justification::left);
+        g.setFont (font (10.5f));
+        g.setColour (textDim.withAlpha (0.6f));
+        g.drawText ("or drag YOU ARE HERE in the picture", 180, sceneH + 88, 260, 14, juce::Justification::left);
+    }
+    else
+    {
+        g.setFont (font (12.0f));
+        g.setColour (textDim.withAlpha (0.8f));
+        g.drawText ("Checking how your track translates off the big rig. Flick VENUE / STUDIO to compare.",
+                    22, sceneH + 100, 440, 16, juce::Justification::left);
+    }
 
     g.setFont (font (11.5f));
     g.setColour (textDim.withAlpha (0.7f));
@@ -529,10 +584,14 @@ void VenueSimEditor::resized()
 
     const int m = 22;
     const int vy = sceneH + 30;
-    for (int i = 0; i < numRealVenues; ++i)
-        venueButtons[i]->setBounds (m + i * 120, vy, 114, 40);
-    for (int i = numRealVenues; i < numVenues; ++i)
-        venueButtons[i]->setBounds (630 + (i - numRealVenues) * 132, vy, 124, 40);
+    for (int slot = 0; slot < numVenues; ++slot)
+    {
+        auto* b = venueButtons[venueButtonOrder[slot]];
+        if (slot < numRealVenues)
+            b->setBounds (m + slot * 98, vy, 92, 40);
+        else
+            b->setBounds (630 + (slot - numRealVenues) * 132, vy, 124, 40);
+    }
 
     for (int i = 0; i < numPositions; ++i)
         positionButtons[i]->setBounds (m + i * 150, sceneH + 106, 142, 34);
@@ -545,6 +604,10 @@ void VenueSimEditor::resized()
     loadCrowd.setBounds (m, sceneH + 282, 140, 28);
     builtInCrowd.setBounds (170, sceneH + 282, 90, 28);
     crowdFileLabel.setBounds (266, sceneH + 282, 210, 28);
+
+    phones.setBounds (482, sceneH + 226, 104, 26);
+    flashes.setBounds (592, sceneH + 226, 104, 26);
+    poleBox.setBounds (706, sceneH + 226, 120, 26);
 
     const int kx = 486, kw = 68;
     for (size_t i = 0; i < knobs.size(); ++i)

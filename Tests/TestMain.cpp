@@ -100,7 +100,7 @@ int main (int argc, char** argv)
     struct Case { int venue; float distance, side, crowd; };
     const Case cases[] = { { 0, 0.1f, 0, 0.6f }, { 0, 0.5f, 0, 0.6f }, { 0, 0.9f, 0, 0.6f }, { 0, 0.7f, -0.8f, 0.6f },
                            { 1, 0.5f, 0, 0.6f }, { 1, 0.9f, 0, 0.6f }, { 2, 0.5f, 0, 0.6f }, { 3, 0.5f, 0, 0.6f },
-                           { 4, 0.1f, 0, 0.6f }, { 4, 0.9f, 0, 0.6f }, { 5, 0.5f, 0, 0.6f }, { 6, 0.5f, 0, 0.6f }, { 7, 0.5f, 0, 0.6f } };
+                           { 4, 0.1f, 0, 0.6f }, { 4, 0.9f, 0, 0.6f }, { 5, 0.5f, 0, 0.6f }, { 6, 0.5f, 0, 0.6f }, { 7, 0.5f, 0, 0.6f }, { 8, 0.5f, 0, 0.6f } };
 
     for (auto c : cases)
     {
@@ -184,16 +184,16 @@ int main (int argc, char** argv)
 
     // Plugin window snapshots
     juce::PNGImageFormat png;
-    struct Shot { int venue; float distance, side; int colour, show, strobe; float darkness, crowd; bool studio; double beat; const char* tag; };
+    struct Shot { int venue; float distance, side; int colour, show, strobe; float darkness, crowd, phones, flashes; int poles; double beat; const char* tag; };
     const Shot shots[] = {
-        { 0, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, false, 16.05, "classic" },
-        { 0, 0.85f, -0.6f, 2, 1, 0, 0.6f, 0.9f, false, 19.05, "lasers" },
-        { 1, 0.3f, 0.5f, 7, 2, 0, 0.5f, 0.7f, false, 17.1, "scanners" },
-        { 3, 0.5f, 0.0f, 0, 3, 0, 0.3f, 0.8f, false, 16.02, "blinders" },
-        { 4, 0.6f, 0.2f, 1, 4, 3, 0.95f, 0.8f, false, 19.3, "bunker_dark_burst" },
-        { 4, 0.5f, 0.0f, 1, 0, 0, 0.4f, 0.8f, false, 16.1, "bunker_classic" },
-        { 2, 0.5f, 0.0f, 5, 4, 2, 1.0f, 0.9f, false, 16.03, "dark_colour_strobe" },
-        { 5, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, false, 16.1, "phone" } };
+        { 5, 0.6f, 0.0f, 0, 0, 0, 0.3f, 0.9f, 0.5f, 0.8f, 1, 16.05, "depot_classic_together" },
+        { 5, 0.4f, 0.3f, 7, 2, 0, 0.5f, 0.9f, 0.8f, 1.0f, 2, 16.6, "depot_scanners_run" },
+        { 5, 0.8f, -0.2f, 3, 4, 0, 0.9f, 1.0f, 0.3f, 0.5f, 3, 18.55, "depot_dark_runback" },
+        { 5, 0.5f, 0.0f, 8, 1, 0, 0.6f, 0.8f, 0.6f, 0.6f, 6, 17.02, "depot_lasers_random" },
+        { 0, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.7f, 0.4f, 0.6f, 4, 16.03, "warehouse_poles_flash" },
+        { 3, 0.5f, 0.0f, 0, 3, 0, 0.3f, 0.8f, 1.0f, 1.0f, 0, 31.02, "festival_blinders_phones_djfist" },
+        { 2, 0.5f, 0.0f, 5, 4, 2, 1.0f, 0.9f, 0.4f, 0.3f, 0, 16.03, "basement_dark" },
+        { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.1, "car_hidden_controls" } };
     proc.hostBpm = 150.0;
     for (auto s : shots)
     {
@@ -205,9 +205,15 @@ int main (int argc, char** argv)
         setParam (proc, "strobeMode", (float) s.strobe);
         setParam (proc, "darkness", s.darkness);
         setParam (proc, "crowd", s.crowd);
-        setParam (proc, "listen", s.studio ? 1.0f : 0.0f);
+        setParam (proc, "phones", s.phones);
+        setParam (proc, "flashes", s.flashes);
+        setParam (proc, "poleLights", (float) s.poles);
+        setParam (proc, "listen", 0.0f);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-        dynamic_cast<VenueSimEditor*> (ed.get())->renderFrameForTest (s.beat, true);
+        auto* e = dynamic_cast<VenueSimEditor*> (ed.get());
+        e->renderFrameForTest (s.beat, true);
+        e->advanceForTest (3.0f);   // let the walkers move a bit
+        e->renderFrameForTest (s.beat, true);
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         auto f = out.getChildFile (juce::String ("gui_") + s.tag + ".png");
         f.deleteFile();
@@ -218,8 +224,10 @@ int main (int argc, char** argv)
     // How long one animation frame takes to draw (should be well under 33 ms)
     for (int show = 0; show < numLightShows; ++show)
     {
-        setParam (proc, "venue", 0.0f);
+        setParam (proc, "venue", 5.0f);
         setParam (proc, "crowd", 1.0f);
+        setParam (proc, "phones", 1.0f);
+        setParam (proc, "flashes", 1.0f);
         setParam (proc, "lightShow", (float) show);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         auto* e = dynamic_cast<VenueSimEditor*> (ed.get());

@@ -1,6 +1,7 @@
 #include "VenueScene.h"
 #include <BinaryData.h>
 #include <cstring>
+#include <algorithm>
 
 namespace
 {
@@ -58,6 +59,20 @@ VenueScene::Layout VenueScene::makeLayout (int v)
         l.screens = { { 400.0f, 108.0f, 240.0f, 88.0f } };
         l.beamOrigins = { { vx, 152.0f } }; l.beamsPerOrigin = 16; l.beamSpread = 2.7f; l.beamLength = 760.0f;
         l.trussY = 40.0f; l.crowdTop = 214.0f; l.hazeY = 120.0f;
+        l.dj = { vx, 196.0f }; l.djScale = 1.3f;
+        // pillars, same formula as Tools/draw_venues.py (warehouse); the near three are on screen
+        int row = 0;
+        for (int i = 6; i >= 4; --i, ++row)
+        {
+            const float t = std::pow ((float) i / 7.0f, 1.6f);
+            const float off = 190.0f + (1.0f - t) * W * 0.55f;
+            const float w = 6.0f + (1.0f - t) * 38.0f;
+            const float top = juce::jmax (16.0f, 168.0f - 76.0f - (1.0f - t) * 168.0f + 14.0f);
+            for (float side : { -1.0f, 1.0f })
+                l.poles.push_back ({ { vx + side * (off - w * 0.5f - 6.0f), top },
+                                     { vx - side * off * 0.15f, 330.0f + (1.0f - t) * 60.0f }, 1.0f - t, 2 - row });
+        }
+        l.poleRows = 3;
     }
     else if (id == "hall")
     {
@@ -65,6 +80,7 @@ VenueScene::Layout VenueScene::makeLayout (int v)
         l.beamOrigins = { { 470.0f, 230.0f }, { 570.0f, 230.0f } }; l.beamsPerOrigin = 6; l.beamSpread = 2.4f; l.beamLength = 420.0f;
         l.strobeX = { 230.0f, 430.0f, 610.0f, 810.0f };
         l.trussY = 6.0f; l.crowdTop = 256.0f; l.hazeY = 150.0f;
+        l.dj = { vx, 228.0f }; l.djScale = 1.1f;
     }
     else if (id == "basement")
     {
@@ -72,6 +88,7 @@ VenueScene::Layout VenueScene::makeLayout (int v)
         l.screens = { { 440.0f, 207.0f, 160.0f, 3.0f } };
         l.beamOrigins = { { 480.0f, 212.0f }, { 560.0f, 212.0f } }; l.beamsPerOrigin = 5; l.beamSpread = 2.8f; l.beamLength = 260.0f;
         l.trussY = 118.0f; l.crowdTop = 236.0f; l.crowdScale = 1.15f; l.hazeY = 150.0f;
+        l.dj = { vx, 207.0f }; l.djScale = 1.35f;
     }
     else if (id == "festival")
     {
@@ -80,6 +97,7 @@ VenueScene::Layout VenueScene::makeLayout (int v)
         l.beamOrigins = { { 320.0f, 140.0f }, { 520.0f, 140.0f }, { 720.0f, 140.0f } };
         l.beamsPerOrigin = 5; l.beamSpread = 1.1f; l.beamLength = 520.0f;
         l.trussY = 100.0f; l.crowdTop = 254.0f; l.crowdScale = 0.9f; l.hazeY = 160.0f;
+        l.dj = { vx, 216.0f }; l.djScale = 1.5f;
     }
     else if (id == "bunker")
     {
@@ -88,6 +106,28 @@ VenueScene::Layout VenueScene::makeLayout (int v)
         l.beamOrigins = { { vx, 208.0f } }; l.beamsPerOrigin = 7; l.beamSpread = 2.6f; l.beamLength = 300.0f;
         l.strobeX = { 300.0f, 740.0f };
         l.trussY = 70.0f; l.crowdTop = 236.0f; l.crowdScale = 1.1f; l.hazeY = 170.0f;
+        l.dj = { vx, 206.0f }; l.djScale = 1.3f;
+    }
+    else if (id == "depot")
+    {
+        l.stage = { vx, 205.0f }; l.glowRadius = 380.0f;
+        l.screens = { { 490.0f, 206.0f, 60.0f, 28.0f } };
+        l.beamOrigins = { { 450.0f, 160.0f }, { 520.0f, 160.0f }, { 590.0f, 160.0f } };
+        l.beamsPerOrigin = 5; l.beamSpread = 1.9f; l.beamLength = 300.0f;
+        l.trussY = 30.0f; l.crowdTop = 250.0f; l.hazeY = 200.0f;
+        l.dj = { vx, 236.0f }; l.djScale = 0.9f;
+        // pillars, same formula as depot_pillars() in Tools/draw_venues.py
+        for (int k = 0; k < 5; ++k)
+        {
+            const float u = std::pow (1.0f - (float) k / 5.0f, 1.6f);
+            const float off = 95.0f + u * 390.0f;
+            const float w = 10.0f + u * 46.0f;
+            const float top = 172.0f - u * 150.0f;
+            for (float side : { -1.0f, 1.0f })
+                l.poles.push_back ({ { vx + side * (off - w * 0.5f - 4.0f - u * 6.0f), top + 6.0f + u * 9.0f },
+                                     { vx - side * off * 0.12f, 300.0f + u * 110.0f }, u, k });
+        }
+        l.poleRows = 5;
     }
     else if (id == "phone")
     {
@@ -121,7 +161,51 @@ void VenueScene::setVenue (int v)
 
     builtDensity = -1.0f;
     buildCrowd();
+    resetWalkers();
     repaint();
+}
+
+void VenueScene::resetWalkers()
+{
+    walkers.clear();
+    if (! layout.hasCrowd)
+        return;
+    juce::Random rnd (venue * 31 + 5);
+    for (int i = 0; i < 7; ++i)
+    {
+        Walker w;
+        w.x = rnd.nextFloat() * W;
+        w.t = 0.15f + 0.8f * rnd.nextFloat();
+        w.phase = rnd.nextFloat() * 6.28f;
+        if (i < 4)      // walking across
+        {
+            w.vx = (rnd.nextBool() ? 1.0f : -1.0f) * (14.0f + 18.0f * rnd.nextFloat());
+            w.vt = 0.0f;
+        }
+        else            // pushing to the front, or heading back to the bar
+        {
+            w.vx = (rnd.nextFloat() - 0.5f) * 6.0f;
+            w.vt = (rnd.nextBool() ? 1.0f : -1.0f) * (0.025f + 0.03f * rnd.nextFloat());
+        }
+        walkers.push_back (w);
+    }
+}
+
+void VenueScene::advance (float seconds)
+{
+    clock += seconds;
+    for (auto& w : walkers)
+    {
+        w.x += w.vx * seconds * (0.35f + w.t);          // nearer = moves faster on screen
+        w.t += w.vt * seconds;
+        if (w.x < -40.0f) w.x = W + 40.0f;
+        if (w.x > W + 40.0f) w.x = -40.0f;
+        if (w.t < 0.05f || w.t > 0.98f)
+        {
+            w.vt = -w.vt;
+            w.t = juce::jlimit (0.05f, 0.98f, w.t);
+        }
+    }
 }
 
 void VenueScene::setLook (const Look& l)
@@ -178,6 +262,8 @@ void VenueScene::buildCrowd()
                 p.shade = t;
                 const float a = rnd.nextFloat();
                 p.arms = a < 0.62f ? 0 : (a < 0.78f ? 1 : (a < 0.94f ? 2 : 3));
+                p.phoneRank = rnd.nextFloat();
+                p.id = (int) people.size();
                 people.push_back (p);
             }
             x += size * (1.25f + 0.6f * rnd.nextFloat()) * (1.35f - 0.35f * density);
@@ -244,6 +330,12 @@ void VenueScene::paint (juce::Graphics& g)
             case 4:  drawDarkShow (g, beatEnv); crowdLight = 0.2f; break;
             default: drawScreens (g, beatEnv, 1.0f, look.light); drawClassic (g, beatEnv, pulse); break;
         }
+    }
+
+    if (! check)
+    {
+        drawPillarLights (g, beatEnv);
+        drawDJ (g, beatEnv);
     }
 
     if (layout.hasCrowd)
@@ -475,47 +567,251 @@ void VenueScene::drawStrobe (juce::Graphics& g)
     }
 }
 
+void VenueScene::drawPerson (juce::Graphics& g, const Person& p, float beatEnv, float lightAmount, bool walking, float walkBob)
+{
+    const float f = frac (beat + p.offset);
+    const float jump = walking ? walkBob : std::sin (pi * f) * p.bounce * energy;   // down on the kick, up between
+    const float headR = p.size * 0.48f;
+    const float hy = p.y - jump * p.size * 0.35f;
+
+    const float shade = 1.0f - p.shade;   // nearer the stage = more lit
+    const auto lit = look.light.withMultipliedBrightness (0.5f);
+    const auto body = juce::Colours::black.interpolatedWith (lit, juce::jlimit (0.0f, 1.0f,
+                                                            (0.12f * shade + 0.1f * beatEnv * shade) * lightAmount));
+    g.setColour (body);
+
+    const bool hasPhone = ! walking && p.phoneRank < look.phones * 0.4f;
+    const float armW = p.size * 0.26f;
+    const float shoulderY = hy + headR * 2.2f;
+
+    if (hasPhone)
+    {
+        // arm straight up holding a phone towards the DJ
+        const float side = (p.id % 2 == 0) ? 1.0f : -1.0f;
+        const float sway = 0.08f * p.size * std::sin ((float) beat * pi * 0.5f + (float) p.id);
+        const float px = p.x + side * p.size * 0.45f + sway;
+        const float py = hy - p.size * 1.35f;
+        g.drawLine (p.x + side * p.size * 0.6f, shoulderY, px, py + p.size * 0.3f, armW);
+        drawPhone (g, p, px, py, side);
+        g.setColour (body);
+    }
+    else if (! walking && p.arms != 0)
+    {
+        const float pump = (1.0f - f) * (1.0f - f) * energy;
+        auto drawArm = [&] (float side)
+        {
+            const float sx = p.x + side * p.size * 0.6f;
+            const float tx = p.x + side * p.size * 0.75f;
+            const float ty = hy - p.size * (0.9f + 0.6f * pump);
+            g.drawLine (sx, shoulderY, tx, ty, armW);
+            g.fillEllipse (tx - armW * 0.7f, ty - armW * 0.7f, armW * 1.4f, armW * 1.4f);
+        };
+        if (p.arms & 1) drawArm (-1.0f);
+        if (p.arms & 2) drawArm (1.0f);
+    }
+
+    g.fillEllipse (p.x - headR, hy - headR, headR * 2.0f, headR * 2.0f);
+    const float bodyTop = hy + headR * 1.6f;
+    g.fillRoundedRectangle (p.x - p.size, bodyTop, p.size * 2.0f, H - bodyTop + 10.0f, p.size * 0.6f);
+
+    if (shade > 0.55f && lightAmount > 0.1f)
+    {
+        g.setColour (look.light.withAlpha (juce::jlimit (0.0f, 1.0f, (0.06f * shade + 0.10f * beatEnv * shade) * lightAmount)));
+        g.drawEllipse (p.x - headR, hy - headR, headR * 2.0f, headR * 2.0f, juce::jmax (0.8f, headR * 0.15f));
+    }
+}
+
+void VenueScene::drawPhone (juce::Graphics& g, const Person& p, float px, float py, float)
+{
+    const float w = juce::jmax (2.0f, p.size * 0.42f), h = juce::jmax (3.0f, p.size * 0.66f);
+    auto r = juce::Rectangle<float> (px - w * 0.5f, py - h * 0.5f, w, h);
+
+    // the screen, showing the stage
+    g.setColour (juce::Colour (0xff0a0a0c));
+    g.fillRoundedRectangle (r.expanded (0.8f), w * 0.15f);
+    const auto screen = look.light.interpolatedWith (juce::Colours::white, 0.55f);
+    g.setGradientFill (juce::ColourGradient (screen.withAlpha (0.95f), r.getCentreX(), r.getY(),
+                                             screen.withMultipliedBrightness (0.5f).withAlpha (0.95f), r.getCentreX(), r.getBottom(), false));
+    g.fillRoundedRectangle (r.reduced (w * 0.08f), w * 0.12f);
+    juce::ColourGradient halo (screen.withAlpha (0.18f), r.getCentreX(), r.getCentreY(), screen.withAlpha (0.0f),
+                               r.getCentreX() + h * 1.4f, r.getCentreY(), true);
+    g.setGradientFill (halo);
+    g.fillEllipse (r.getCentreX() - h * 1.4f, r.getCentreY() - h * 1.4f, h * 2.8f, h * 2.8f);
+
+    // camera flash, pointing at the DJ
+    if (look.flashes > 0.0f)
+    {
+        const float slotPos = clock * 2.5f + (float) (p.id % 17) * 0.37f;
+        const int slot = (int) std::floor (slotPos);
+        juce::Random rnd ((juce::int64) slot * 7919 + p.id * 104729);
+        if (rnd.nextFloat() < look.flashes * 0.12f)
+        {
+            const float env = std::exp (-(slotPos - (float) slot) * 7.0f);
+            const auto c = juce::Colours::white;
+            const auto target = layout.dj.y > 0.0f ? layout.dj : layout.stage;
+            const auto from = juce::Point<float> (px, py);
+            const auto dir = (target - from) / juce::jmax (1.0f, target.getDistanceFrom (from));
+            const auto to = from + dir * (60.0f + p.size * 8.0f);
+            g.setGradientFill (juce::ColourGradient (c.withAlpha (0.55f * env), from.x, from.y, c.withAlpha (0.0f), to.x, to.y, false));
+            juce::Path ray;
+            const juce::Point<float> perp (-dir.y, dir.x);
+            ray.startNewSubPath (from + perp * (w * 0.3f));
+            ray.lineTo (to + perp * (w * 2.5f));
+            ray.lineTo (to - perp * (w * 2.5f));
+            ray.lineTo (from - perp * (w * 0.3f));
+            ray.closeSubPath();
+            g.fillPath (ray);
+            const float fr = h * (1.0f + 1.6f * env);
+            g.setGradientFill (juce::ColourGradient (c.withAlpha (0.95f * env), px, py, c.withAlpha (0.0f), px + fr, py, true));
+            g.fillEllipse (px - fr, py - fr, fr * 2.0f, fr * 2.0f);
+        }
+    }
+}
+
 void VenueScene::drawCrowd (juce::Graphics& g, float beatEnv, float lightAmount)
 {
-    const auto lit = look.light.withMultipliedBrightness (0.5f);
+    // walkers, sorted front-of-crowd to back so they slot in between the rows
+    std::vector<Person> walking;
+    for (size_t i = 0; i < walkers.size(); ++i)
+    {
+        const auto& w = walkers[i];
+        Person p;
+        p.size = (6.0f + w.t * 26.0f) * layout.crowdScale;
+        p.x = w.x;
+        p.y = layout.crowdTop + w.t * (H - layout.crowdTop) * 1.05f;
+        p.offset = 0.0f; p.bounce = 0.0f; p.shade = w.t; p.arms = 0; p.phoneRank = 1.0f; p.id = 100000 + (int) i;
+        walking.push_back (p);
+    }
+    std::sort (walking.begin(), walking.end(), [] (const Person& a, const Person& b) { return a.y < b.y; });
+
+    size_t wi = 0;
+    auto drawWalker = [&] (size_t i)
+    {
+        const auto& w = walkers[(size_t) (walking[i].id - 100000)];
+        const float bob = std::abs (std::sin (clock * 6.0f + w.phase)) * 0.25f;
+        drawPerson (g, walking[i], beatEnv, lightAmount, true, bob);
+    };
     for (const auto& p : people)
     {
-        const float f = frac (beat + p.offset);
-        const float jump = std::sin (pi * f) * p.bounce * energy;          // down on the kick, up between
-        const float headR = p.size * 0.48f;
-        const float hy = p.y - jump * p.size * 0.35f;
+        while (wi < walking.size() && walking[wi].y < p.y)
+            drawWalker (wi++);
+        drawPerson (g, p, beatEnv, lightAmount, false, 0.0f);
+    }
+    while (wi < walking.size())
+        drawWalker (wi++);
+}
 
-        const float shade = 1.0f - p.shade;   // nearer the stage = more lit
-        const auto body = juce::Colours::black.interpolatedWith (lit, juce::jlimit (0.0f, 1.0f,
-                                                                (0.12f * shade + 0.1f * beatEnv * shade) * lightAmount));
+void VenueScene::drawDJ (juce::Graphics& g, float beatEnv)
+{
+    if (layout.djScale <= 0.0f)
+        return;
 
-        g.setColour (body);
-        if (p.arms != 0)
+    const float s = layout.djScale;
+    const auto d = layout.dj;
+    const float f = frac (beat);
+    const int bar = (int) std::floor (beat / 4.0);
+    const float nod = std::exp (-f * 6.0f) * 2.6f * s * energy;
+    const float sway = 1.5f * s * std::sin (2.0f * pi * (float) beat / 4.0f) * energy;
+    const float x = d.x + sway;
+    const bool fistUp = energy > 0.5f && (bar % 8 == 7);
+    const bool handOnEar = ! fistUp && (bar % 4 == 1);
+
+    g.saveState();
+    g.reduceClipRegion (juce::Rectangle<int> (0, 0, (int) W, (int) d.y + 2));
+
+    const auto rim = look.light.withAlpha (0.55f + 0.3f * beatEnv);
+    juce::Path body;
+    body.addRoundedRectangle (x - 9.0f * s, d.y - 23.0f * s + nod * 0.4f, 18.0f * s, 26.0f * s, 4.0f * s);
+    const float headY = d.y - 29.0f * s + nod;
+    body.addEllipse (x - 5.0f * s, headY - 5.0f * s, 10.0f * s, 10.0f * s);
+
+    // arms
+    juce::Path arms;
+    const juce::PathStrokeType armStroke (3.2f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    arms.startNewSubPath (x - 8.0f * s, d.y - 19.0f * s + nod * 0.4f);
+    arms.lineTo (x - 15.0f * s, d.y - 9.0f * s);
+    arms.lineTo (x - 13.0f * s, d.y - 1.0f * s);                 // left hand on the mixer
+    arms.startNewSubPath (x + 8.0f * s, d.y - 19.0f * s + nod * 0.4f);
+    if (fistUp)
+        arms.lineTo (x + 13.0f * s, d.y - 47.0f * s);
+    else if (handOnEar)
+        arms.lineTo (x + 6.0f * s, headY + 1.0f * s);
+    else
+    {
+        arms.lineTo (x + 16.0f * s, d.y - 9.0f * s);
+        arms.lineTo (x + 14.0f * s, d.y - 1.0f * s);
+    }
+    juce::Path armOutline;
+    armStroke.createStrokedPath (armOutline, arms);
+    body.addPath (armOutline);
+
+    g.setColour (juce::Colours::black);
+    g.fillPath (body);
+    g.setColour (rim);
+    g.strokePath (body, juce::PathStrokeType (0.9f));
+
+    // headphones
+    g.setColour (juce::Colour (0xff111114));
+    g.drawEllipse (x - 6.0f * s, headY - 6.0f * s, 12.0f * s, 12.0f * s, 1.4f * s);
+    g.restoreState();
+
+    // mixer lights blinking on the deck
+    for (int k = 0; k < 6; ++k)
+    {
+        const bool on = ((int) std::floor (beat * 2.0) + k) % 3 == 0;
+        g.setColour (look.light.withAlpha (on ? 0.9f : 0.25f));
+        g.fillEllipse (d.x - 18.0f * s + (float) k * 7.0f * s, d.y + 2.0f * s, 2.2f * s, 2.2f * s);
+    }
+}
+
+// Lights where the pillars meet the roof, angled into the crowd, running in sequences
+void VenueScene::drawPillarLights (juce::Graphics& g, float beatEnv)
+{
+    const int mode = look.poles;
+    if (mode == 0 || layout.poles.empty() || energy < 0.05f)
+        return;
+
+    const int n = layout.poleRows;
+    const float f = frac (beat);
+    const int step = (int) std::floor (beat * 2.0);          // eighth notes
+    auto runLevel = [] (int active, int row)
+    {
+        const int dist = std::abs (active - row);
+        return dist == 0 ? 1.0f : dist == 1 ? 0.22f : 0.04f;
+    };
+
+    for (const auto& p : layout.poles)
+    {
+        float lvl = 0.0f;
+        switch (mode)
         {
-            const float pump = (1.0f - f) * (1.0f - f) * energy;
-            const float armW = p.size * 0.26f;
-            auto drawArm = [&] (float side)
+            case 1: lvl = 0.55f + 0.45f * beatEnv; break;                                        // all together
+            case 2: lvl = runLevel ((n - 1) - (step % n), p.row); break;                         // run: stage -> us
+            case 3:                                                                                // run & back
             {
-                const float sx = p.x + side * p.size * 0.6f;
-                const float sy = hy + headR * 2.2f;
-                const float tx = p.x + side * p.size * 0.75f;
-                const float ty = hy - p.size * (0.9f + 0.6f * pump);
-                g.drawLine (sx, sy, tx, ty, armW);
-                g.fillEllipse (tx - armW * 0.7f, ty - armW * 0.7f, armW * 1.4f, armW * 1.4f);
-            };
-            if (p.arms & 1) drawArm (-1.0f);
-            if (p.arms & 2) drawArm (1.0f);
+                const int period = juce::jmax (1, 2 * n - 2);
+                const int pos = step % period;
+                lvl = runLevel (pos < n ? (n - 1) - pos : pos - (n - 1) + 0, p.row);
+                break;
+            }
+            case 4: lvl = std::exp (-f * 9.0f); break;                                           // flash
+            case 5: lvl = (((int) std::floor (beat) + p.row) % 2 == 0) ? 0.6f + 0.4f * beatEnv : 0.05f; break;  // alternate
+            default:                                                                               // random
+            {
+                juce::Random rnd ((juce::int64) step * 131 + p.row * 17 + (p.fixture.x < W * 0.5f ? 0 : 7));
+                lvl = rnd.nextFloat() < 0.45f ? 1.0f : 0.04f;
+                break;
+            }
         }
+        lvl *= energy;
 
-        g.fillEllipse (p.x - headR, hy - headR, headR * 2.0f, headR * 2.0f);
-        const float shoulderY = hy + headR * 1.6f;
-        g.fillRoundedRectangle (p.x - p.size, shoulderY, p.size * 2.0f, H - shoulderY + 10.0f, p.size * 0.6f);
-
-        if (shade > 0.55f && lightAmount > 0.1f)
-        {
-            g.setColour (look.light.withAlpha (juce::jlimit (0.0f, 1.0f, (0.06f * shade + 0.10f * beatEnv * shade) * lightAmount)));
-            g.drawEllipse (p.x - headR, hy - headR, headR * 2.0f, headR * 2.0f, juce::jmax (0.8f, headR * 0.15f));
-        }
+        const auto c = mode == 4 ? look.light.interpolatedWith (juce::Colours::white, 0.6f) : look.light;
+        const float wFrom = 2.0f + 5.0f * p.near, wTo = 34.0f + 70.0f * p.near;
+        beamPath (g, p.fixture, p.aim, wFrom, wTo, c, 0.38f * lvl);
+        const float r = 4.0f + 9.0f * p.near;
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (juce::jlimit (0.0f, 1.0f, 0.15f + 0.85f * lvl)),
+                                                 p.fixture.x, p.fixture.y, c.withAlpha (0.0f), p.fixture.x + r * 2.5f, p.fixture.y, true));
+        g.fillEllipse (p.fixture.x - r * 2.5f, p.fixture.y - r * 2.5f, r * 5.0f, r * 5.0f);
     }
 }
 

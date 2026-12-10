@@ -17,10 +17,14 @@ struct VenueInfo
     float width;             // 1 = full stereo, 0 = mono
     unsigned int accent;     // ARGB colour for this venue's highlights
     float grit = 0.0f;       // extra PA drive baked into the venue (rough sound systems)
+    const char* irId = nullptr;   // use another venue's room sound (nullptr = own)
 };
 
-static constexpr int numVenues = 8;
-static constexpr int numRealVenues = 5;
+static constexpr int numVenues = 9;
+static constexpr int numRealVenues = 6;
+
+// Order the venue buttons appear in (indexes into venues[])
+inline const int venueButtonOrder[numVenues] = { 0, 5, 1, 2, 3, 4, 6, 7, 8 };
 static constexpr int numPositions = 3;
 
 inline const VenueInfo venues[numVenues] = {
@@ -34,6 +38,8 @@ inline const VenueInfo venues[numVenues] = {
       false, 0.3f,  25.0f, 20000.0f, 2.0f, 350.0f, -1.5f, 1.5f, 1.0f, 0xffe0408a },
     { "bunker",    "DERELICT BUNKER",     "DERELICT BUNKER",    "Raw concrete, dripping pipes, a rig held together with tape  |  flutter echo  |  harsh mids",
       false, 1.4f,  35.0f, 14000.0f, 5.0f, 1800.0f, 3.5f, -3.0f, 0.9f, 0xffc8102e, 0.35f },
+    { "depot",     "DEPOT (WHP)",         "DEPOT (WHP)",        "Warehouse Project style: concrete pillars all the way to the stage  |  ~2.3 s reverb",
+      false, 2.3f,  25.0f, 20000.0f, 4.0f, 350.0f, -2.0f, 1.5f, 1.0f, 0xffbfeee2, 0.0f, "warehouse" },
     { "phone",     "PHONE SPEAKER",       "PHONE",              "Tiny speaker  |  no bass below ~500 Hz  |  mono. Can you still hear the kick?",
       true,  0.05f, 500.0f, 8000.0f, 0.0f, 2500.0f, 4.0f, 0.0f, 0.0f, 0xff7fd4ff },
     { "car",       "CAR STEREO",          "CAR",                "Boomy cabin  |  big sub, muddy low mids, dull highs",
@@ -54,6 +60,9 @@ inline const char* const lightShowTips[numLightShows] = {
     "Scanners: moving heads from the roof chasing across the crowd",
     "Blinders: big white hits on beats 1 and 3, dark in between",
     "Dark: almost pitch black, with the odd burst of colour. Pair it with a colour strobe" };
+
+static constexpr int numPoleModes = 7;
+inline const char* const poleModeNames[numPoleModes] = { "Off", "All together", "Run", "Run & back", "Flash", "Alternate", "Random" };
 
 static constexpr int numStrobeModes = 4;
 inline const char* const strobeModeNames[numStrobeModes] = { "Off", "White", "Colour", "Colour burst" };
