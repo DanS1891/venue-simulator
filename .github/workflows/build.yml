@@ -1,0 +1,23 @@
+name: Build plugin
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target VenueSim_VST3 --parallel
+
+      - name: Upload the plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: Venue-Simulator-VST3-Windows
+          path: build/VenueSim_artefacts/Release/VST3/
