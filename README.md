@@ -1,21 +1,30 @@
-# Venue Simulator (v0.1)
+# Venue Simulator (v0.2)
 
 A VST3 plugin for Ableton. Pick a venue, see it, and hear your track as if it's
-playing there: through a big PA, in that room, from where you're standing.
+playing there: through a big PA, in that room, from where you're standing. The
+lights and the crowd move in time with Ableton's tempo.
 
 ## What's inside
 
 | Control | What it does |
 |---|---|
-| **Venue** | Concrete Warehouse, Industrial Hall, Basement Club, Festival Main Stage |
+| **Venue** | Concrete Warehouse, Industrial Hall, Basement Club, Festival Stage |
+| **Check on** | Phone, Car, Laptop: hear how the track translates off the big rig |
 | **Where you're standing** | Front of PA (punchy) / Middle of crowd / Back or bar (washy, dull) |
-| **Crowd** | Empty to rammed. More people means less reverb and softer highs |
+| **Crowd** | Empty to rammed. More people means less reverb, softer highs and more dancers |
+| **Crowd Noise** | Roar, swells and whistles, played into the room |
 | **PA Drive** | How hard the sound system is pushed (saturation and squash) |
 | **Mix** | 100% = full venue. Lower it to blend in your dry track |
 | **Output** | Volume trim |
+| **Listen: Venue / Studio** | A/B between the venue and your track as it is |
+| **Level Match** | Keeps the venue as loud as your studio mix, so A/B is fair |
+| **Lights** | Colour of the light show (V = venue colour, rainbow = changes every bar) |
+| **Strobe** | White flash on every beat (visual only) |
+| **Loudness meter** | Short-term LUFS, peak, PA squash (how much the PA flattens your kicks) |
 
 The room sounds are rough, synthetic estimates of each kind of space. They are
-not recordings of real venues.
+not recordings of real venues. The lights and crowd sync to Ableton's tempo
+while it's playing, and sway gently when it's stopped.
 
 ## Get the plugin (no coding needed)
 
@@ -46,9 +55,10 @@ not recordings of real venues.
 
 ## Changing or adding venues
 
-- `Source/VenueData.h` holds the venue names, descriptions and colours.
+- `Source/VenueData.h` holds the venue names, descriptions, speaker tone and colours.
+- `Source/VenueScene.cpp` holds where the stage, screens and lights sit in each picture.
 - `Resources/IRs` holds the room sounds (3 per venue).
-- `Resources/Images` holds the pictures (900 x 380).
-- `Tools/make_irs.py` and `Tools/draw_venues.py` made them.
+- `Resources/Images` holds the pictures (1040 x 420).
+- `Tools/make_irs.py`, `Tools/make_check_irs.py` and `Tools/draw_venues.py` made them.
 
 Upload any changed files to GitHub and it rebuilds automatically.

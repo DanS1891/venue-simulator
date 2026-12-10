@@ -1,8 +1,14 @@
-"""Original stylised venue illustrations for the Venue Simulator plugin."""
+"""Original stylised venue backgrounds for the Venue Simulator plugin.
+
+These are the 'house lights down' scenes: architecture only. The plugin draws
+the crowd, stage lights, screens and beams on top, animated to the tempo.
+Coordinates of stages/screens here must match Source/VenueScene.cpp.
+"""
 import math, random, sys
 import cairocffi as cairo
 
-W, H = 900, 380
+W, H = 1040, 420
+VX = W / 2
 OUT = sys.argv[1]
 
 
@@ -25,7 +31,7 @@ def poly(c, pts):
     c.close_path()
 
 
-def glow(c, x, y, r, col, a=0.6):
+def glow(c, x, y, r, col, a):
     g = cairo.RadialGradient(x, y, 0, x, y, r)
     g.add_color_stop_rgba(0, *col, a)
     g.add_color_stop_rgba(1, *col, 0)
@@ -34,274 +40,295 @@ def glow(c, x, y, r, col, a=0.6):
     c.fill()
 
 
-def beams(c, ox, oy, n, spread, length, col, a=0.18, width=2.5, seed=1):
-    rnd = random.Random(seed)
-    c.save()
-    c.set_operator(cairo.OPERATOR_ADD)
-    for i in range(n):
-        ang = -math.pi / 2 + (i / max(n - 1, 1) - 0.5) * spread + rnd.uniform(-0.05, 0.05)
-        x2, y2 = ox + math.cos(ang) * length, oy + math.sin(ang) * length
-        g = cairo.LinearGradient(ox, oy, x2, y2)
-        g.add_color_stop_rgba(0, *col, a)
-        g.add_color_stop_rgba(1, *col, 0)
-        c.set_source(g)
-        c.set_line_width(width)
-        c.move_to(ox, oy)
-        c.line_to(x2, y2)
-        c.stroke()
-    c.restore()
-
-
-def haze(c, y, h, col, a):
-    vgrad(c, [(0, (*col, 0)), (0.5, (*col, a)), (1, (*col, 0))], y, y + h)
-    c.rectangle(0, y, W, h)
+def panel(c, x, y, w, h):
+    c.set_source_rgb(0.05, 0.05, 0.06)
+    c.rectangle(x, y, w, h)
     c.fill()
+    c.set_source_rgba(1, 1, 1, 0.05)
+    for i in range(int(w // 14)):
+        c.rectangle(x + i * 14, y, 1, h)
+        c.fill()
 
 
-def crowd(c, y_top, rows, col_back, col_front, seed=3, arms=0.25, scale=1.0):
-    rnd = random.Random(seed)
-    for r in range(rows):
-        t = r / max(rows - 1, 1)
-        y = y_top + t * (H - y_top) * 1.05
-        size = (6 + t * 26) * scale
-        col = tuple(col_back[i] + (col_front[i] - col_back[i]) * t for i in range(3))
-        c.set_source_rgb(*col)
-        x = rnd.uniform(-size, size)
-        while x < W + size:
-            head_r = size * rnd.uniform(0.42, 0.55)
-            hy = y + rnd.uniform(-size * 0.3, size * 0.3)
-            c.arc(x, hy, head_r, 0, 2 * math.pi)
-            c.fill()
-            # shoulders
-            c.save()
-            c.translate(x, hy + head_r * 2.4)
-            c.scale(size * 1.0, size * 0.9)
-            c.arc(0, 0, 1, math.pi, 2 * math.pi)
-            c.restore()
-            c.rectangle(x - size, hy + head_r * 2.4, size * 2, H)
-            c.fill()
-            if rnd.random() < arms:
-                side = rnd.choice([-1, 1])
-                c.set_line_width(size * 0.28)
-                c.set_line_cap(cairo.LINE_CAP_ROUND)
-                c.move_to(x + side * size * 0.6, hy + head_r * 2.2)
-                c.line_to(x + side * size * rnd.uniform(0.5, 1.1), hy - size * rnd.uniform(1.0, 1.8))
-                c.stroke()
-            x += size * rnd.uniform(1.3, 2.0)
-
-
-def vignette(c, a=0.75):
-    g = cairo.RadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H * 0.45, W * 0.75)
+def vignette(c, a=0.7):
+    g = cairo.RadialGradient(VX, H * 0.45, H * 0.3, VX, H * 0.45, W * 0.75)
     g.add_color_stop_rgba(0, 0, 0, 0, 0)
     g.add_color_stop_rgba(1, 0, 0, 0, a)
     c.set_source(g)
     c.paint()
 
 
-# ---------------------------------------------------------------- warehouse
 def warehouse():
     s, c = surface()
-    vx, vy = W / 2, H * 0.40
+    vy = 168
     vgrad(c, [(0, (0.10, 0.10, 0.11, 1)), (1, (0.05, 0.05, 0.06, 1))])
     c.paint()
-    # floor
-    vgrad(c, [(0, (0.09, 0.09, 0.10, 1)), (1, (0.16, 0.16, 0.17, 1))], vy, H)
-    poly(c, [(vx - 150, vy + 40), (vx + 150, vy + 40), (W + 200, H), (-200, H)])
+    vgrad(c, [(0, (0.08, 0.08, 0.09, 1)), (1, (0.15, 0.15, 0.16, 1))], vy, H)
+    poly(c, [(VX - 170, vy + 44), (VX + 170, vy + 44), (W + 200, H), (-200, H)])
     c.fill()
-    # roof trusses converging
-    c.set_source_rgba(0.35, 0.35, 0.37, 0.55)
+    c.set_source_rgba(0.35, 0.35, 0.37, 0.5)
     for i in range(14):
         t = (i / 14) ** 1.7
-        y = vy - 70 - (vy - 70 + 10) * (1 - t) * 0 - (1 - t) * (vy - 80)
-        half = 150 + (1 - t) * (W * 0.7)
+        y = vy - 76 - (1 - t) * (vy - 86)
+        half = 170 + (1 - t) * (W * 0.7)
         c.set_line_width(1 + (1 - t) * 5)
-        c.move_to(vx - half, y + (1 - t) * 0)
-        c.line_to(vx + half, y)
+        c.move_to(VX - half, y)
+        c.line_to(VX + half, y)
         c.stroke()
     c.set_line_width(2)
     for k in (-1, 1):
         for off in (0, 1):
-            c.move_to(vx + k * (150 + off * 40), vy - 70)
-            c.line_to(vx + k * (W * 0.9 + off * 300), -40)
+            c.move_to(VX + k * (170 + off * 40), vy - 76)
+            c.line_to(VX + k * (W * 0.9 + off * 300), -40)
             c.stroke()
-    # columns
     for i in range(7):
         t = (i / 7) ** 1.6
         for k in (-1, 1):
-            x = vx + k * (170 + (1 - t) * W * 0.55)
-            w = 6 + (1 - t) * 34
-            top = vy - 70 - (1 - t) * vy
-            bot = vy + 40 + (1 - t) * (H - vy)
-            vgrad(c, [(0, (0.20, 0.20, 0.21, 1)), (1, (0.12, 0.12, 0.13, 1))], top, bot)
+            x = VX + k * (190 + (1 - t) * W * 0.55)
+            w = 6 + (1 - t) * 38
+            top = vy - 76 - (1 - t) * vy
+            bot = vy + 44 + (1 - t) * (H - vy)
+            vgrad(c, [(0, (0.20, 0.20, 0.21, 1)), (1, (0.11, 0.11, 0.12, 1))], top, bot)
             c.rectangle(x - w / 2, top, w, bot - top)
             c.fill()
-    # stage + LED wall
-    glow(c, vx, vy, 260, (0.9, 0.1, 0.12), 0.45)
-    c.set_source_rgb(0.95, 0.15, 0.18)
-    c.rectangle(vx - 110, vy - 55, 220, 80)
+    glow(c, VX, vy, 300, (0.5, 0.5, 0.55), 0.10)
+    panel(c, 400, 108, 240, 88)                       # LED wall
+    c.set_source_rgb(0.03, 0.03, 0.035)
+    c.rectangle(350, 196, 340, 18)                    # DJ deck
     c.fill()
-    c.set_source_rgba(1, 0.6, 0.6, 0.5)
-    for i in range(12):
-        c.rectangle(vx - 110 + i * 18.3, vy - 55, 1.5, 80)
-        c.fill()
-    c.set_source_rgb(0.04, 0.04, 0.05)
-    c.rectangle(vx - 150, vy + 25, 300, 18)
-    c.fill()
-    beams(c, vx, vy - 15, 16, 2.6, 700, (1.0, 0.15, 0.2), 0.22, 2, seed=4)
-    beams(c, vx, vy - 15, 9, 2.0, 650, (0.2, 1.0, 0.3), 0.12, 1.5, seed=9)
-    haze(c, vy - 40, 160, (0.6, 0.2, 0.2), 0.18)
-    crowd(c, vy + 45, 13, (0.09, 0.07, 0.08), (0.01, 0.01, 0.01), seed=11, arms=0.3)
     vignette(c)
     return s
 
 
-# ---------------------------------------------------------------- basement
 def basement():
     s, c = surface()
-    vx, vy = W / 2, H * 0.48
-    vgrad(c, [(0, (0.08, 0.03, 0.03, 1)), (1, (0.03, 0.01, 0.01, 1))])
+    vy = 202
+    vgrad(c, [(0, (0.07, 0.05, 0.05, 1)), (1, (0.03, 0.02, 0.02, 1))])
     c.paint()
-    # brick arches receding
     for i in range(6):
         t = (i / 6) ** 1.4
-        half = 120 + (1 - t) * W * 0.62
-        top = vy - 60 - (1 - t) * (vy + 30) * 0.55
-        bot = vy + 60 + (1 - t) * (H - vy)
-        c.set_source_rgba(0.35 - 0.25 * t, 0.12 - 0.08 * t, 0.08 - 0.05 * t, 1)
-        c.set_line_width(8 + (1 - t) * 30)
-        c.move_to(vx - half, bot)
-        c.line_to(vx - half, top + half * 0.35)
-        c.curve_to(vx - half, top - 10, vx + half, top - 10, vx + half, top + half * 0.35)
-        c.line_to(vx + half, bot)
+        half = 135 + (1 - t) * W * 0.62
+        top = vy - 66 - (1 - t) * (vy + 30) * 0.55
+        bot = vy + 66 + (1 - t) * (H - vy)
+        c.set_source_rgba(0.30 - 0.2 * t, 0.17 - 0.11 * t, 0.13 - 0.08 * t, 1)
+        c.set_line_width(8 + (1 - t) * 32)
+        c.move_to(VX - half, bot)
+        c.line_to(VX - half, top + half * 0.35)
+        c.curve_to(VX - half, top - 10, VX + half, top - 10, VX + half, top + half * 0.35)
+        c.line_to(VX + half, bot)
         c.stroke()
-    # brick texture on nearest arch
-    rnd = random.Random(2)
     c.set_source_rgba(0, 0, 0, 0.35)
     for y in range(0, H, 14):
         for k in (-1, 1):
-            x0 = vx + k * (120 + W * 0.62) - 22
-            c.rectangle(x0 + (y // 14 % 2) * 10, y, 44, 1.5)
+            x0 = VX + k * (135 + W * 0.62) - 24
+            c.rectangle(x0 + (y // 14 % 2) * 10, y, 48, 1.5)
             c.fill()
-    # DJ booth glow
-    glow(c, vx, vy + 10, 230, (1.0, 0.12, 0.05), 0.55)
-    c.set_source_rgb(0.02, 0.01, 0.01)
-    c.rectangle(vx - 70, vy + 5, 140, 40)
+    glow(c, VX, vy + 10, 240, (0.6, 0.5, 0.45), 0.10)
+    c.set_source_rgb(0.02, 0.015, 0.015)
+    c.rectangle(440, 207, 160, 44)                    # DJ booth
     c.fill()
-    c.set_source_rgb(1, 0.25, 0.1)
-    c.rectangle(vx - 70, vy + 5, 140, 3)
+    c.set_source_rgb(0.25, 0.2, 0.18)
+    c.rectangle(440, 207, 160, 2)
     c.fill()
-    # bare bulb
-    glow(c, vx, vy - 70, 50, (1, 0.6, 0.3), 0.7)
-    c.set_source_rgb(1, 0.85, 0.6)
-    c.arc(vx, vy - 70, 4, 0, 2 * math.pi)
-    c.fill()
-    haze(c, vy - 60, 150, (0.7, 0.1, 0.05), 0.22)
-    crowd(c, vy + 30, 10, (0.12, 0.03, 0.02), (0.01, 0.0, 0.0), seed=5, arms=0.35, scale=1.15)
-    vignette(c, 0.85)
+    c.set_source_rgba(0.3, 0.3, 0.3, 1)
+    c.move_to(VX, 0)
+    c.line_to(VX, 122)
+    c.set_line_width(1)
+    c.stroke()
+    vignette(c, 0.8)
     return s
 
 
-# ---------------------------------------------------------------- industrial hall
 def hall():
     s, c = surface()
-    vx, vy = W / 2, H * 0.52
+    vy = 218
     vgrad(c, [(0, (0.04, 0.05, 0.08, 1)), (1, (0.02, 0.02, 0.03, 1))])
     c.paint()
-    # tall windows at top
     for i in range(9):
         t = (i / 9) ** 1.5
         for k in (-1, 1):
-            x = vx + k * (90 + (1 - t) * W * 0.5)
-            w = 8 + (1 - t) * 40
-            top = 20 + t * 60
-            hgt = 50 + (1 - t) * 40
-            vgrad(c, [(0, (0.35, 0.45, 0.7, 0.8)), (1, (0.1, 0.15, 0.3, 0.3))], top, top + hgt)
+            x = VX + k * (100 + (1 - t) * W * 0.5)
+            w = 8 + (1 - t) * 44
+            top = 22 + t * 66
+            hgt = 55 + (1 - t) * 44
+            vgrad(c, [(0, (0.30, 0.38, 0.6, 0.7)), (1, (0.08, 0.12, 0.25, 0.25))], top, top + hgt)
             c.rectangle(x - w / 2, top, w, hgt)
             c.fill()
             c.set_source_rgba(0, 0, 0, 0.6)
             c.rectangle(x - 1, top, 2, hgt)
             c.fill()
-    # steel girders: tall vertical I-beams + cross braces
     for i in range(8):
         t = (i / 8) ** 1.5
         for k in (-1, 1):
-            x = vx + k * (110 + (1 - t) * W * 0.55)
-            w = 4 + (1 - t) * 18
+            x = VX + k * (120 + (1 - t) * W * 0.55)
+            w = 4 + (1 - t) * 20
             c.set_source_rgb(0.13, 0.14, 0.16)
-            c.rectangle(x - w / 2, 0, w, vy + 60 + (1 - t) * (H - vy))
+            c.rectangle(x - w / 2, 0, w, vy + 66 + (1 - t) * (H - vy))
             c.fill()
     c.set_source_rgba(0.2, 0.22, 0.25, 0.8)
     for i in range(6):
-        y = 10 + i * 22
+        y = 12 + i * 24
         c.set_line_width(2 + (5 - i) * 0.6)
         c.move_to(0, y)
         c.line_to(W, y)
         c.stroke()
-    # white strobes from the gantry
-    for xx in (vx - 260, vx - 90, vx + 90, vx + 260):
-        c.save()
-        c.set_operator(cairo.OPERATOR_ADD)
-        g = cairo.LinearGradient(xx, 0, xx, H)
-        g.add_color_stop_rgba(0, 0.9, 0.95, 1, 0.35)
-        g.add_color_stop_rgba(1, 0.9, 0.95, 1, 0)
-        c.set_source(g)
-        poly(c, [(xx - 6, 0), (xx + 6, 0), (xx + 120, H), (xx - 120, H)])
+    for xx in (230, 430, 610, 810):                   # strobe fixtures on the gantry
+        c.set_source_rgb(0.25, 0.25, 0.28)
+        c.rectangle(xx - 10, 0, 20, 8)
         c.fill()
-        c.restore()
-        glow(c, xx, 4, 30, (1, 1, 1), 0.9)
-    # stage
-    glow(c, vx, vy, 200, (0.3, 0.5, 1.0), 0.35)
+    glow(c, VX, vy, 240, (0.4, 0.45, 0.6), 0.10)
     c.set_source_rgb(0.02, 0.02, 0.03)
-    c.rectangle(vx - 120, vy + 10, 240, 28)
+    c.rectangle(390, 228, 260, 30)                    # stage
     c.fill()
-    haze(c, vy - 120, 260, (0.4, 0.5, 0.8), 0.15)
-    crowd(c, vy + 35, 11, (0.07, 0.08, 0.11), (0.0, 0.0, 0.01), seed=21, arms=0.28)
     vignette(c)
     return s
 
 
-# ---------------------------------------------------------------- festival
 def festival():
     s, c = surface()
-    vx, vy = W / 2, H * 0.50
-    vgrad(c, [(0, (0.02, 0.02, 0.08, 1)), (0.7, (0.10, 0.04, 0.16, 1)), (1, (0.2, 0.06, 0.12, 1))], 0, vy + 40)
+    vy = 210
+    vgrad(c, [(0, (0.02, 0.02, 0.07, 1)), (0.7, (0.07, 0.04, 0.12, 1)), (1, (0.12, 0.06, 0.10, 1))], 0, vy + 44)
     c.paint()
     rnd = random.Random(8)
-    for _ in range(140):
+    for _ in range(170):
         c.set_source_rgba(1, 1, 1, rnd.uniform(0.2, 0.8))
-        c.arc(rnd.uniform(0, W), rnd.uniform(0, vy - 40), rnd.uniform(0.4, 1.2), 0, 2 * math.pi)
+        c.arc(rnd.uniform(0, W), rnd.uniform(0, vy - 50), rnd.uniform(0.4, 1.2), 0, 2 * math.pi)
         c.fill()
-    # sky beams
-    for ox, sd in ((vx - 180, 1), (vx + 180, 2), (vx, 3)):
-        beams(c, ox, vy - 60, 5, 1.0, 600, (0.7, 0.6, 1.0), 0.25, 5, seed=sd)
-    # stage roof + truss
-    c.set_source_rgb(0.03, 0.03, 0.05)
-    poly(c, [(vx - 260, vy - 70), (vx + 260, vy - 70), (vx + 230, vy - 105), (vx - 230, vy - 105)])
+    c.set_source_rgb(0.04, 0.04, 0.06)
+    poly(c, [(VX - 290, vy - 74), (VX + 290, vy - 74), (VX + 256, vy - 112), (VX - 256, vy - 112)])
     c.fill()
-    c.set_source_rgb(0.05, 0.05, 0.07)
+    c.set_source_rgb(0.06, 0.06, 0.08)
     for k in (-1, 1):
-        c.rectangle(vx + k * 250 - 8, vy - 105, 16, 150)
+        c.rectangle(VX + k * 280 - 9, vy - 112, 18, 160)
         c.fill()
-    glow(c, vx, vy - 20, 300, (1.0, 0.3, 0.6), 0.4)
-    c.set_source_rgb(0.9, 0.25, 0.55)
-    c.rectangle(vx - 200, vy - 65, 400, 70)
-    c.fill()
-    for k in (-1, 1):  # side screens
-        c.set_source_rgb(0.5, 0.3, 0.9)
-        c.rectangle(vx + k * 300 - 45, vy - 70, 90, 55)
-        c.fill()
+    panel(c, 300, 140, 440, 76)                       # main screen
+    panel(c, 140, 134, 100, 60)                       # side screens
+    panel(c, 800, 134, 100, 60)
     c.set_source_rgb(0.02, 0.02, 0.03)
-    c.rectangle(vx - 260, vy + 5, 520, 40)
+    c.rectangle(VX - 290, vy + 6, 580, 40)
     c.fill()
-    # field
-    vgrad(c, [(0, (0.05, 0.04, 0.06, 1)), (1, (0.02, 0.02, 0.02, 1))], vy + 40, H)
-    c.rectangle(0, vy + 40, W, H)
+    vgrad(c, [(0, (0.05, 0.04, 0.06, 1)), (1, (0.02, 0.02, 0.02, 1))], vy + 44, H)
+    c.rectangle(0, vy + 44, W, H)
     c.fill()
-    crowd(c, vy + 40, 12, (0.1, 0.05, 0.1), (0.0, 0.0, 0.0), seed=31, arms=0.32, scale=0.9)
+    vignette(c, 0.55)
+    return s
+
+
+def phone():
+    s, c = surface()
+    vgrad(c, [(0, (0.09, 0.08, 0.10, 1)), (1, (0.04, 0.035, 0.04, 1))])
+    c.paint()
+    # table
+    vgrad(c, [(0, (0.16, 0.11, 0.08, 1)), (1, (0.07, 0.05, 0.04, 1))], 250, H)
+    poly(c, [(0, 250), (W, 250), (W, H), (0, H)])
+    c.fill()
+    # phone standing upright, screen at (448, 62, 144, 290) is lit by the plugin
+    def rrect(x, y, w, h, r):
+        c.new_sub_path()
+        c.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        c.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        c.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        c.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+        c.close_path()
+    c.set_source_rgba(0, 0, 0, 0.5)
+    rrect(446, 54, 164, 330, 22)
+    c.fill()
+    c.set_source_rgb(0.10, 0.10, 0.11)
+    rrect(436, 44, 168, 330, 22)
+    c.fill()
+    c.set_source_rgb(0.02, 0.02, 0.03)
+    rrect(448, 62, 144, 290, 10)
+    c.fill()
+    c.set_source_rgb(0.01, 0.01, 0.01)
+    for i in range(7):
+        c.arc(490 + i * 10, 364, 2.0, 0, 2 * math.pi)
+        c.fill()
     vignette(c, 0.6)
     return s
 
 
-for name, fn in (("warehouse", warehouse), ("basement", basement), ("hall", hall), ("festival", festival)):
+def car():
+    s, c = surface()
+    # night road through the windscreen
+    vgrad(c, [(0, (0.02, 0.03, 0.07, 1)), (1, (0.06, 0.06, 0.1, 1))], 0, 200)
+    c.paint()
+    c.set_source_rgb(0.05, 0.05, 0.06)
+    poly(c, [(VX - 18, 170), (VX + 18, 170), (W * 0.85, 300), (W * 0.15, 300)])
+    c.fill()
+    c.set_source_rgba(1, 0.95, 0.7, 0.6)
+    for i in range(6):
+        t = i / 6
+        y = 175 + t * t * 120
+        c.rectangle(VX - 1 - t * 3, y, 2 + t * 6, 4 + t * 10)
+        c.fill()
+    glow(c, VX - 60, 168, 18, (1, 0.2, 0.2), 0.6)
+    glow(c, VX - 40, 168, 18, (1, 0.2, 0.2), 0.6)
+    # windscreen frame + dashboard
+    c.set_source_rgb(0.03, 0.03, 0.035)
+    poly(c, [(0, 0), (W, 0), (W, 40), (0, 40)])
+    c.fill()
+    poly(c, [(0, 0), (90, 0), (220, 300), (0, 300)])
+    c.fill()
+    poly(c, [(W, 0), (W - 90, 0), (W - 220, 300), (W, 300)])
+    c.fill()
+    vgrad(c, [(0, (0.08, 0.08, 0.09, 1)), (1, (0.02, 0.02, 0.025, 1))], 270, H)
+    c.move_to(0, 300)
+    c.curve_to(W * 0.3, 255, W * 0.7, 255, W, 300)
+    c.line_to(W, H)
+    c.line_to(0, H)
+    c.close_path()
+    c.fill()
+    # steering wheel
+    c.set_source_rgb(0.015, 0.015, 0.02)
+    c.set_line_width(26)
+    c.arc(330, 450, 150, math.pi * 1.05, math.pi * 1.95)
+    c.stroke()
+    # head unit
+    c.set_source_rgb(0.03, 0.03, 0.04)
+    c.rectangle(VX + 60, 300, 170, 60)
+    c.fill()
+    vignette(c, 0.5)
+    return s
+
+
+def laptop():
+    s, c = surface()
+    vgrad(c, [(0, (0.07, 0.07, 0.09, 1)), (1, (0.03, 0.03, 0.04, 1))])
+    c.paint()
+    vgrad(c, [(0, (0.12, 0.10, 0.09, 1)), (1, (0.05, 0.045, 0.04, 1))], 300, H)
+    c.rectangle(0, 300, W, H)
+    c.fill()
+    # screen
+    c.set_source_rgb(0.12, 0.12, 0.13)
+    c.rectangle(VX - 230, 60, 460, 250)
+    c.fill()
+    c.set_source_rgb(0.02, 0.02, 0.03)
+    c.rectangle(VX - 215, 72, 430, 226)
+    c.fill()
+    # fake DAW clips on screen
+    rnd = random.Random(4)
+    for row in range(6):
+        x = VX - 205
+        while x < VX + 200:
+            w = rnd.uniform(30, 90)
+            c.set_source_rgba(0.3, 0.3, 0.35, 0.5)
+            c.rectangle(x, 92 + row * 32, min(w, VX + 205 - x), 24)
+            c.fill()
+            x += w + rnd.uniform(4, 30)
+    # base / keyboard
+    c.set_source_rgb(0.15, 0.15, 0.16)
+    poly(c, [(VX - 230, 310), (VX + 230, 310), (VX + 300, 370), (VX - 300, 370)])
+    c.fill()
+    c.set_source_rgba(0, 0, 0, 0.35)
+    for r in range(4):
+        y = 318 + r * 11
+        c.rectangle(VX - 200 - r * 12, y, 400 + r * 24, 6)
+        c.fill()
+    vignette(c, 0.6)
+    return s
+
+
+for name, fn in (("warehouse", warehouse), ("hall", hall), ("basement", basement), ("festival", festival),
+                 ("phone", phone), ("car", car), ("laptop", laptop)):
     fn().write_to_png(f"{OUT}/{name}.png")
     print(name)

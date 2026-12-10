@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(VenueSimulator VERSION 0.1.0)
+project(VenueSimulator VERSION 0.2.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,12 +21,15 @@ juce_add_binary_data(VenueSimData SOURCES
     Resources/IRs/hall_front.wav       Resources/IRs/hall_middle.wav       Resources/IRs/hall_back.wav
     Resources/IRs/basement_front.wav   Resources/IRs/basement_middle.wav   Resources/IRs/basement_back.wav
     Resources/IRs/festival_front.wav   Resources/IRs/festival_middle.wav   Resources/IRs/festival_back.wav
+    Resources/IRs/phone_middle.wav     Resources/IRs/car_middle.wav        Resources/IRs/laptop_middle.wav
     Resources/Images/warehouse.png     Resources/Images/hall.png
-    Resources/Images/basement.png      Resources/Images/festival.png)
+    Resources/Images/basement.png      Resources/Images/festival.png
+    Resources/Images/phone.png         Resources/Images/car.png            Resources/Images/laptop.png)
 
 set(VENUESIM_SOURCES
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/VenueScene.cpp)
 
 set(VENUESIM_LIBS
     VenueSimData
