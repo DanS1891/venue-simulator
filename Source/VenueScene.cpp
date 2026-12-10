@@ -274,6 +274,14 @@ void VenueScene::buildCrowd()
 //==============================================================================
 void VenueScene::paint (juce::Graphics& g)
 {
+    const auto paintStart = juce::Time::getHighResolutionTicks();
+    paintScene (g);
+    const float ms = (float) (juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - paintStart) * 1000.0);
+    paintMs += (ms - paintMs) * 0.1f;
+}
+
+void VenueScene::paintScene (juce::Graphics& g)
+{
     g.fillAll (juce::Colours::black);
     if (venue < 0)
         return;

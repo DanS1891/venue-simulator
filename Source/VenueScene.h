@@ -31,12 +31,14 @@ public:
     std::function<void()> onDragStart, onDragEnd;
 
     void paint (juce::Graphics&) override;
+    void paintScene (juce::Graphics&);
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
 
     static constexpr int sceneWidth = 1040, sceneHeight = 420;
+    float paintMs = 0.0f;      // how long drawing a frame takes (smoothed)
 
 private:
     struct Layout

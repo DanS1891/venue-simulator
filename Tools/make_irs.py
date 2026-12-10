@@ -19,15 +19,15 @@ VENUES = {
     # the back you hear more direct sound than plain room physics suggests.
     "warehouse": dict(
         rt=[3.0, 2.8, 2.6, 2.4, 2.3, 2.0, 1.5, 1.0, 0.6],
-        dims=(140, 50, 14), drr=dict(front=10, middle=6, back=5.5), dist=dict(front=6, middle=30, back=70),
+        dims=(140, 50, 14), drr=dict(front=4, middle=-1.5, back=-4), dist=dict(front=6, middle=30, back=70),
         modes=True, outdoor=False),
     "hall": dict(
         rt=[2.6, 2.4, 2.2, 2.0, 1.9, 1.6, 1.2, 0.8, 0.5],
-        dims=(45, 25, 18), drr=dict(front=10, middle=5.5, back=4), dist=dict(front=4, middle=15, back=32),
+        dims=(45, 25, 18), drr=dict(front=4, middle=-1, back=-3.5), dist=dict(front=4, middle=15, back=32),
         modes=True, outdoor=False),
     "basement": dict(
         rt=[1.0, 0.85, 0.7, 0.6, 0.55, 0.5, 0.4, 0.3, 0.2],
-        dims=(22, 12, 3.5), drr=dict(front=11, middle=6, back=2.5), dist=dict(front=2, middle=7, back=15),
+        dims=(22, 12, 3.5), drr=dict(front=6, middle=1, back=-2), dist=dict(front=2, middle=7, back=15),
         modes=True, outdoor=False),
     "festival": dict(
         rt=[0.5, 0.45, 0.4, 0.35, 0.3, 0.25, 0.2, 0.15, 0.1],
@@ -36,7 +36,7 @@ VENUES = {
     # gritty: low concrete bunker, parallel walls = metallic flutter echo
     "bunker": dict(
         rt=[1.9, 1.7, 1.5, 1.4, 1.4, 1.2, 0.9, 0.6, 0.35],
-        dims=(32, 11, 4.2), drr=dict(front=8, middle=4, back=0), dist=dict(front=3, middle=12, back=24),
+        dims=(32, 11, 4.2), drr=dict(front=3, middle=-1, back=-4), dist=dict(front=3, middle=12, back=24),
         modes=True, outdoor=False, flutter=0.065),
 }
 LOW_BAND_GAIN = [0.75, 0.85, 1, 1, 1, 1, 1, 1, 1]   # tame the boom that made the back muddy
@@ -82,25 +82,31 @@ def make_ir(v, pos):
                     ir[i, ch] += g * direct_gain * (1 if k == 0 else 1.5)
     else:
         L, W, H = v["dims"]
-        for _ in range(14):
-            path = d + rng.uniform(0.3, 2.0) * min(H, W) + rng.uniform(0, min(L * 0.15, 18.0))
-            dt = (path - d) / C
-            g = 0.5 * (d / path) * direct_gain + 0.015
+        # Early reflections: many, quiet and smeared (a short burst each, not a click),
+        # all within ~50 ms, so they thicken the sound instead of flamming the kick.
+        for _ in range(28):
+            extra = rng.uniform(3.0, 17.0)                    # extra path length (m)
+            path = d + extra
+            dt = extra / C
+            g = direct_gain * 0.22 * (d / path) ** 1.5
+            burst = int(rng.uniform(0.002, 0.005) * SR)
+            env = np.hanning(burst * 2)[burst:] * rng.standard_normal(burst)
+            env /= np.sqrt(np.sum(env ** 2)) + 1e-12
             for ch in range(2):
-                i = int((dt + rng.uniform(0, 0.003)) * SR) + t0
-                if i < n:
-                    ir[i, ch] += g * rng.choice([-1, 1]) * rng.uniform(0.4, 1)
+                i = int((dt + rng.uniform(0, 0.002)) * SR) + t0
+                if i + burst < n:
+                    ir[i:i + burst, ch] += g * env * rng.choice([-1, 1])
         if v.get("flutter"):
             # flutter echo between the parallel walls
             for k in range(1, 14):
                 i = int(k * v["flutter"] * SR) + t0
                 if i < n:
-                    ir[i, :] += direct_gain * 0.45 * 0.72 ** k * np.array([1, -1 if k % 2 else 1])
+                    ir[i, :] += direct_gain * 0.3 * 0.7 ** k * np.array([1, -1 if k % 2 else 1])
     ir = air_lp(ir, d)
 
     # late reverb: decorrelated noise, per-band exponential decay
-    onset = t0 + int((0.01 if v["outdoor"] else min(v["dims"]) / C) * SR)
-    fade_in = np.clip((np.arange(n) - onset) / (0.03 * SR), 0, 1)
+    onset = t0 + int((0.01 if v["outdoor"] else min(0.015, min(v["dims"]) / C)) * SR)
+    fade_in = np.clip((np.arange(n) - onset) / (0.025 * SR), 0, 1) ** 2
     late = np.zeros((n, 2))
     for fc, rt, bg in zip(BANDS, v["rt"], LOW_BAND_GAIN):
         env = np.exp(-6.91 * t / rt) * fade_in * bg

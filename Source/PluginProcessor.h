@@ -57,6 +57,7 @@ public:
     std::atomic<bool> hostPlaying { false }, hostHasTransport { false };
 
     // Meter readings for the plugin window
+    std::atomic<float> cpuAudio { 0.0f };     // share of the audio time budget this plugin uses (0..1)
     std::atomic<float> meterLufs { -70.0f }, meterPeakDb { -70.0f }, meterSquashDb { 0.0f },
                        meterMatchDb { 0.0f }, meterLevel { 0.0f };
 
@@ -64,6 +65,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void timerCallback() override { refreshImpulse(); }
     void updateFilters (int venue, float crowd);
+    void processBlockInternal (juce::AudioBuffer<float>&, juce::MidiBuffer&);
 
     using Filter = juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>,
                                                   juce::dsp::IIR::Coefficients<float>>;

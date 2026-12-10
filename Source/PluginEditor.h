@@ -103,7 +103,8 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> musicAttach, crowdAttach;
     juce::TextButton soloCrowd { "SOLO CROWD" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> soloAttach;
-    juce::Label musicValue, crowdValue, darknessValue;
+    juce::Label musicValue, crowdValue, darknessValue, cpuLabel;
+    int cpuCounter = 0;
 
     // car route + animation quality
     juce::ComboBox routeBox, animBox;

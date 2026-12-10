@@ -409,6 +409,14 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
         proc.apvts.state.setProperty ("animMode", animMode, nullptr);
     };
     addAndMakeVisible (animBox);
+
+    cpuLabel.setFont (font (11.0f, true));
+    cpuLabel.setJustificationType (juce::Justification::centredRight);
+    cpuLabel.setColour (juce::Label::textColourId, textDim);
+    cpuLabel.setTooltip ("CPU use.\nAUDIO: how much of the audio time this plugin takes (affects playback; under 10% is easy going).\n"
+                         "DISPLAY: how busy the animation keeps your computer's screen drawing. It only runs while this window is open. "
+                         "If Ableton feels sluggish, set Animation to Eco or Off; the sound is identical");
+    addAndMakeVisible (cpuLabel);
     animMode = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("animMode", 0));
     animBox.setSelectedItemIndex (animMode, juce::dontSendNotification);
 
@@ -572,6 +580,20 @@ void VenueSimEditor::timerCallback()
     scene.setTempo (beat, bpm, playing, energy, proc.meterLevel.load());
     scene.repaint();
     meter.repaint();
+
+    if (++cpuCounter % 6 == 0)
+    {
+        const float audioPct = proc.cpuAudio.load() * 100.0f;
+        const float fps = animMode == 0 ? 30.0f : animMode == 1 ? 15.0f : 5.0f;
+        const float displayPct = scene.paintMs * fps / 10.0f;   // ms per second / 1000 * 100
+        auto colourFor = [] (float pct, float warn, float bad)
+        {
+            return pct < warn ? juce::Colour (0xff4cff8a) : pct < bad ? juce::Colour (0xffffb020) : juce::Colour (0xffff4040);
+        };
+        cpuLabel.setText ("CPU  audio " + juce::String (audioPct, 1) + "%   display " + juce::String (juce::roundToInt (displayPct)) + "%",
+                          juce::dontSendNotification);
+        cpuLabel.setColour (juce::Label::textColourId, colourFor (juce::jmax (audioPct * 3.0f, displayPct), 30.0f, 60.0f));
+    }
 }
 
 void VenueSimEditor::renderFrameForTest (double beat, bool playing)
@@ -648,9 +670,8 @@ void VenueSimEditor::paint (juce::Graphics& g)
 
     g.setFont (font (11.5f));
     g.setColour (textDim.withAlpha (0.7f));
-    g.drawText ("Put it last on the master. Flick VENUE / STUDIO to compare, and switch it off before you export. "
-                "Hover over anything for help.",
-                22, getHeight() - 24, 800, 16, juce::Justification::left);
+    g.drawText ("Put it last on the master. Flick VENUE / STUDIO to compare. Switch it off before you export. Hover for help.",
+                22, getHeight() - 24, 700, 16, juce::Justification::left);
 }
 
 void VenueSimEditor::resized()
@@ -688,6 +709,7 @@ void VenueSimEditor::resized()
     loadCrowd.setButtonText ("LOAD...");
 
     animBox.setBounds (486, sceneH + 282, 150, 26);
+    cpuLabel.setBounds (760, getHeight() - 28, 258, 20);
     routeBox.setBounds (m, sceneH + 170, 140, 26);
 
     phones.setBounds (482, sceneH + 226, 104, 26);

@@ -333,7 +333,18 @@ void VenueSimProcessor::refreshImpulse (bool force)
     loadedCrowd = crowd;
 }
 
-void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    // time how long the processing takes, compared with how long the block lasts
+    const auto start = juce::Time::getHighResolutionTicks();
+    processBlockInternal (buffer, midi);
+    const double secs = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start);
+    const double budget = buffer.getNumSamples() / juce::jmax (1.0, currentRate);
+    if (budget > 0.0)
+        cpuAudio = (float) (cpuAudio.load() + (secs / budget - cpuAudio.load()) * 0.02);
+}
+
+void VenueSimProcessor::processBlockInternal (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
