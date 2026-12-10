@@ -64,6 +64,8 @@ VenueSimProcessor::VenueSimProcessor()
     outputParam     = apvts.getRawParameterValue ("output");
     listenParam     = apvts.getRawParameterValue ("listen");
     levelMatchParam = apvts.getRawParameterValue ("levelMatch");
+    musicLevelParam = apvts.getRawParameterValue ("musicLevel");
+    crowdSoloParam  = apvts.getRawParameterValue ("crowdSolo");
 
     // Decode the built-in room recordings (impulse responses) once.
     juce::AudioFormatManager formats;
@@ -129,7 +131,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout VenueSimProcessor::createLay
                     NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "crowd", 1 }, "Crowd",
                     NormalisableRange<float> (0.0f, 1.0f), 0.6f, percent));
-    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "crowdNoise", 1 }, "Crowd Noise",
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "musicLevel", 1 }, "Music Level",
+                    NormalisableRange<float> (-40.0f, 6.0f, 0.1f, 2.5f), 0.0f,
+                    AudioParameterFloatAttributes().withStringFromValueFunction (
+                        [] (float x, int) { return x <= -39.9f ? String ("Off") : String (x, 1) + " dB"; })));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "crowdSolo", 1 }, "Solo Crowd", false));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "crowdNoise", 1 }, "Crowd Level",
                     NormalisableRange<float> (0.0f, 1.0f), 0.3f, percent));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "drive", 1 }, "PA Drive",
                     NormalisableRange<float> (0.0f, 1.0f), 0.3f, percent));
@@ -152,6 +159,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout VenueSimProcessor::createLay
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "flashes", 1 }, "Camera Flashes",
                     NormalisableRange<float> (0.0f, 1.0f), 0.2f, percent));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "poleLights", 1 }, "Pillar Lights", poleNames, 3));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "carRoute", 1 }, "Car Route",
+                    StringArray { "City", "Bridge", "Both" }, 0));
     return layout;
 }
 
@@ -187,6 +196,9 @@ void VenueSimProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     balanceRSmooth.setCurrentAndTargetValue (1.0f);
     tailCleared = false;
     matchSmooth.reset (sampleRate, 0.4);
+    musicSmooth.reset (sampleRate, 0.05);
+    musicSmooth.setCurrentAndTargetValue (1.0f);
+    musicPreMs = totalPreMs = 0.0;
 
     driveSmooth.setCurrentAndTargetValue (driveParam->load());
     mixSmooth.setCurrentAndTargetValue (mixParam->load());
@@ -426,7 +438,32 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         squashEma += (juce::jmax (0.0, crestBefore - crestAfter) - squashEma) * emaCoeff (n, sr, 0.5);
     }
 
-    // 3) The crowd, in the room
+    // 3) Mixer: music fader (and solo crowd), then the crowd, in the room
+    const bool solo = crowdSoloParam->load() > 0.5f && ! v.checkMode;
+    const float musicDb = musicLevelParam->load();
+    musicSmooth.setTargetValue (v.checkMode ? 1.0f : (solo || musicDb <= -39.9f ? 0.0f : juce::Decibels::decibelsToGain (musicDb)));
+    {
+        // the fader is applied per sample in the mix stage too (for the dry blend); here it scales the music into the room
+        juce::SmoothedValue<float> sm = musicSmooth;
+        for (int i = 0; i < n; ++i)
+        {
+            const float gm = sm.getNextValue();
+            for (int ch = 0; ch < chans; ++ch)
+                buffer.getWritePointer (ch)[i] *= gm;
+        }
+    }
+    auto blockMs = [&]
+    {
+        double sum = 0.0;
+        for (int ch = 0; ch < chans; ++ch)
+        {
+            const float r = buffer.getRMSLevel (ch, 0, n);
+            sum += (double) r * r;
+        }
+        return sum;
+    };
+    musicPreMs += (blockMs() - musicPreMs) * emaCoeff (n, sr, 1.5);
+
     if (! v.checkMode)
     {
         if (hasRecording.load())
@@ -435,6 +472,8 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             crowdNoise.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n,
                                 crowdNoiseParam->load(), crowd);
     }
+
+    totalPreMs += (blockMs() - totalPreMs) * emaCoeff (n, sr, 1.5);
 
     // 4) The room, and the bodies in it
     room.process (ctx);
@@ -463,11 +502,15 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     // 6) Level match: make the venue as loud as your studio mix, so A/B is fair
     wetMs += (wetMeter.blockMeanSquare (buffer, chans, n) - wetMs) * emaCoeff (n, sr, 1.5);
+    //    Only the music is matched: the crowd and the music fader sit on top of it.
     float matchTarget = 1.0f;
-    if (levelMatchParam->load() > 0.5f && dryMs > 1.0e-7 && wetMs > 1.0e-9)
-        matchTarget = (float) juce::jlimit (0.18, 5.6, std::sqrt (dryMs / wetMs));   // +/- 15 dB
+    const double musicGain2 = (double) musicSmooth.getTargetValue() * musicSmooth.getTargetValue();
+    const double musicShare = totalPreMs > 1.0e-12 ? juce::jlimit (0.0, 1.0, musicPreMs / totalPreMs) : 1.0;
+    const double wetMusicAtUnity = musicGain2 > 1.0e-4 ? wetMs * musicShare / musicGain2 : 0.0;
+    if (levelMatchParam->load() > 0.5f && dryMs > 1.0e-7 && wetMusicAtUnity > 1.0e-9 && ! solo)
+        matchTarget = (float) juce::jlimit (0.18, 5.6, std::sqrt (dryMs / wetMusicAtUnity));   // +/- 15 dB
     else if (levelMatchParam->load() > 0.5f)
-        matchTarget = matchSmooth.getTargetValue();   // hold during silence
+        matchTarget = matchSmooth.getTargetValue();   // hold during silence / solo
     matchSmooth.setTargetValue (matchTarget);
     meterMatchDb = juce::Decibels::gainToDecibels (matchTarget);
 
@@ -490,11 +533,12 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         const float studio = listenSmooth.getNextValue();
         const float o = outSmooth.getNextValue();
         const float gate = gateSmooth.getNextValue();
+        const float gm = musicSmooth.getNextValue();
         for (int ch = 0; ch < chans; ++ch)
         {
             auto* s = buffer.getWritePointer (ch);
             const float d = dry.getSample (ch, i);
-            const float venueOut = (d * (1.0f - m) + s[i] * m) * gate + d * (1.0f - gate);
+            const float venueOut = (d * gm * (1.0f - m) + s[i] * m) * gate + d * (1.0f - gate);
             s[i] = (venueOut * (1.0f - studio) + d * studio) * o;
         }
     }

@@ -96,7 +96,21 @@ private:
         juce::Label label;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
-    std::array<Knob, 5> knobs;
+    std::array<Knob, 4> knobs;
+
+    // mixer
+    juce::Slider musicFader, crowdFader;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> musicAttach, crowdAttach;
+    juce::TextButton soloCrowd { "SOLO CROWD" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> soloAttach;
+    juce::Label musicValue, crowdValue, darknessValue;
+
+    // car route + animation quality
+    juce::ComboBox routeBox, animBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> routeAttach;
+    int animMode = 0;          // 0 smooth (30 fps), 1 eco (15 fps), 2 off
+    bool carShown = false;
+    void setAnimMode (int mode);
 
     static constexpr float presetDistances[3] = { 0.1f, 0.5f, 0.9f };
 

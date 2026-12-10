@@ -16,7 +16,7 @@ public:
         float distance = 0.5f, side = 0.0f, density = 0.6f, darkness = 0.3f;
         float phones = 0.3f, flashes = 0.2f;
         juce::Colour light { 0xffff2a3a };
-        int show = 0, strobe = 0, poles = 3;
+        int show = 0, strobe = 0, poles = 3, carRoute = 0;
         bool studio = false;
     };
 
@@ -88,6 +88,7 @@ private:
     void drawPhone (juce::Graphics&, const Person&, float hx, float hy, float side);
     void drawDJ (juce::Graphics&, float beatEnv);
     void drawPillarLights (juce::Graphics&, float beatEnv);
+    void drawCarDrive (juce::Graphics&, float beatEnv);
     void resetWalkers();
     void drawCheckModeExtras (juce::Graphics&, float beatEnv);
     void drawOverlay (juce::Graphics&);

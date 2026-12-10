@@ -285,21 +285,24 @@ void VenueScene::paint (juce::Graphics& g)
     const int show = check ? 0 : juce::jlimit (0, numLightShows - 1, look.show);
     const float dark = check ? 0.0f : look.darkness;
 
-    if (background.isValid())
+    if (is ("car"))
+        drawCarDrive (g, beatEnv);
+    else if (background.isValid())
         g.drawImage (background, getLocalBounds().toFloat(), juce::RectanglePlacement::fillDestination);
 
     // house lights down
     if (dark > 0.0f)
     {
-        g.setColour (juce::Colours::black.withAlpha (0.93f * dark));
+        g.setColour (juce::Colours::black.withAlpha (juce::jlimit (0.0f, 1.0f, std::pow (dark, 0.8f))));
         g.fillRect (getLocalBounds());
     }
 
     // stage wash
     const float washScale[] = { 1.0f, 0.7f, 0.55f, 0.35f, 0.12f };
+    if (! is ("car"))
     {
         const auto c = layout.stage;
-        const float a = (0.16f + 0.4f * beatEnv) * washScale[show] * (1.0f - 0.6f * dark);
+        const float a = (0.16f + 0.4f * beatEnv) * washScale[show] * (1.0f - 0.9f * dark);
         juce::ColourGradient wash (look.light.withAlpha (juce::jlimit (0.0f, 1.0f, a)), c.x, c.y,
                                    look.light.withAlpha (0.0f), c.x + layout.glowRadius, c.y, true);
         g.setGradientFill (wash);
@@ -316,19 +319,19 @@ void VenueScene::paint (juce::Graphics& g)
     {
         switch (show)
         {
-            case 1:  drawScreens (g, beatEnv, 0.6f, look.light); drawLasers (g, beatEnv); crowdLight = 0.8f; break;
-            case 2:  drawScreens (g, beatEnv, 0.5f, look.light); drawScanners (g, beatEnv); crowdLight = 1.0f; break;
+            case 1:  drawScreens (g, beatEnv, 0.6f * (1.0f - 0.85f * dark), look.light); drawLasers (g, beatEnv); crowdLight = 0.8f; break;
+            case 2:  drawScreens (g, beatEnv, 0.5f * (1.0f - 0.85f * dark), look.light); drawScanners (g, beatEnv); crowdLight = 1.0f; break;
             case 3:
             {
                 const int b = beatInBar (beat);
                 const float hit = (b == 0 || b == 2) ? std::exp (-f * 6.0f) * energy : 0.0f;
-                drawScreens (g, hit, 0.35f + 0.65f * hit, look.light.interpolatedWith (juce::Colours::white, hit));
+                drawScreens (g, hit, (0.35f + 0.65f * hit) * (1.0f - 0.7f * dark), look.light.interpolatedWith (juce::Colours::white, hit));
                 drawBlinders (g, hit);
                 crowdLight = 0.25f + hit;
                 break;
             }
             case 4:  drawDarkShow (g, beatEnv); crowdLight = 0.2f; break;
-            default: drawScreens (g, beatEnv, 1.0f, look.light); drawClassic (g, beatEnv, pulse); break;
+            default: drawScreens (g, beatEnv, 1.0f - 0.85f * dark, look.light); drawClassic (g, beatEnv, pulse); break;
         }
     }
 
@@ -339,7 +342,7 @@ void VenueScene::paint (juce::Graphics& g)
     }
 
     if (layout.hasCrowd)
-        drawCrowd (g, beatEnv, crowdLight * (1.0f - 0.4f * dark));
+        drawCrowd (g, beatEnv, crowdLight * (1.0f - 0.8f * dark));
 
     if (! check)
         drawStrobe (g);
@@ -719,7 +722,8 @@ void VenueScene::drawDJ (juce::Graphics& g, float beatEnv)
     g.saveState();
     g.reduceClipRegion (juce::Rectangle<int> (0, 0, (int) W, (int) d.y + 2));
 
-    const auto rim = look.light.withAlpha (0.55f + 0.3f * beatEnv);
+    const float seen = 1.0f - juce::jlimit (0.0f, 1.0f, look.darkness);      // darker room = harder to see the DJ
+    const auto rim = look.light.withAlpha ((0.55f + 0.3f * beatEnv) * seen * seen);
     juce::Path body;
     body.addRoundedRectangle (x - 9.0f * s, d.y - 23.0f * s + nod * 0.4f, 18.0f * s, 26.0f * s, 4.0f * s);
     const float headY = d.y - 29.0f * s + nod;
@@ -745,7 +749,7 @@ void VenueScene::drawDJ (juce::Graphics& g, float beatEnv)
     armStroke.createStrokedPath (armOutline, arms);
     body.addPath (armOutline);
 
-    g.setColour (juce::Colours::black);
+    g.setColour (juce::Colours::black.withAlpha (0.4f + 0.6f * seen));
     g.fillPath (body);
     g.setColour (rim);
     g.strokePath (body, juce::PathStrokeType (0.9f));
@@ -759,7 +763,7 @@ void VenueScene::drawDJ (juce::Graphics& g, float beatEnv)
     for (int k = 0; k < 6; ++k)
     {
         const bool on = ((int) std::floor (beat * 2.0) + k) % 3 == 0;
-        g.setColour (look.light.withAlpha (on ? 0.9f : 0.25f));
+        g.setColour (look.light.withAlpha ((on ? 0.9f : 0.25f) * (0.25f + 0.75f * seen)));
         g.fillEllipse (d.x - 18.0f * s + (float) k * 7.0f * s, d.y + 2.0f * s, 2.2f * s, 2.2f * s);
     }
 }
@@ -832,6 +836,293 @@ void VenueScene::drawCheckModeExtras (juce::Graphics& g, float beatEnv)
         const float h = maxH * juce::jlimit (0.05f, 1.0f, (0.2f + 0.8f * level) * (0.35f + 0.65f * wobble) * (0.8f + 0.5f * beatEnv));
         g.setColour (juce::Colours::white.withAlpha (0.75f));
         g.fillRect (r.getX() + (float) i * bw + bw * 0.2f, base - h, bw * 0.6f, h);
+    }
+}
+
+//==============================================================================
+// Car mode: a night drive through the city, or over a suspension bridge.
+// One street light passes per bar, so the drive moves with your track.
+void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
+{
+    const float vx = W * 0.5f, vy = 165.0f, fl = 320.0f, camH = 1.3f;
+    const double travel = beat * 7.5;                          // metres: 30 m (one street light) per bar
+    auto sx = [&] (float X, float Z) { return vx + X * fl / Z; };
+    auto sy = [&] (float Y, float Z) { return vy + (camH - Y) * fl / Z; };
+    const float zNear = 2.5f, zFar = 420.0f;
+
+    int route = juce::jlimit (0, 2, look.carRoute);
+    if (route == 2)
+        route = ((int) std::floor (beat / 64.0)) % 2;          // both: switch every 16 bars
+    const bool bridge = route == 1;
+
+    // sky
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff04060f), 0.0f, 0.0f, juce::Colour (0xff1a1430), 0.0f, vy, false));
+    g.fillRect (0.0f, 0.0f, W, vy + 1.0f);
+    {
+        juce::Random rnd (77);
+        for (int i = 0; i < 90; ++i)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.2f + 0.5f * rnd.nextFloat()));
+            g.fillEllipse (rnd.nextFloat() * W, rnd.nextFloat() * (vy - 40.0f), 1.4f, 1.4f);
+        }
+    }
+
+    // distant skyline with lit windows
+    {
+        juce::Random rnd (bridge ? 11 : 12);
+        float x = -10.0f;
+        while (x < W)
+        {
+            const float bw = 14.0f + rnd.nextFloat() * 40.0f;
+            const float bh = (bridge ? 20.0f : 8.0f) + rnd.nextFloat() * (bridge ? 70.0f : 40.0f);
+            g.setColour (juce::Colour (0xff0b0b14));
+            g.fillRect (x, vy - bh, bw, bh + 1.0f);
+            for (float wy = vy - bh + 4.0f; wy < vy - 2.0f; wy += 5.0f)
+                for (float wx = x + 3.0f; wx < x + bw - 3.0f; wx += 5.0f)
+                    if (rnd.nextFloat() < 0.3f)
+                    {
+                        g.setColour (juce::Colour (rnd.nextFloat() < 0.8f ? 0xffffd28a : 0xff9fd8ff).withAlpha (0.7f));
+                        g.fillRect (wx, wy, 1.6f, 1.8f);
+                    }
+            x += bw + rnd.nextFloat() * 6.0f;
+        }
+    }
+
+    // ground: water (bridge) or pavement (city)
+    if (bridge)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff0c1020), 0.0f, vy, juce::Colour (0xff02040a), 0.0f, H, false));
+        g.fillRect (0.0f, vy, W, H - vy);
+        // shimmering reflections of the skyline
+        juce::Random rnd (5);
+        for (int i = 0; i < 70; ++i)
+        {
+            const float x = rnd.nextFloat() * W;
+            const float len = 10.0f + rnd.nextFloat() * 50.0f;
+            const float a = 0.12f + 0.25f * (0.5f + 0.5f * std::sin (clock * (1.5f + rnd.nextFloat() * 2.0f) + (float) i));
+            g.setColour (juce::Colour (rnd.nextFloat() < 0.8f ? 0xffffc070 : 0xff80c8ff).withAlpha (a));
+            g.fillRect (x, vy + 3.0f + rnd.nextFloat() * 12.0f, 1.5f, len);
+        }
+    }
+    else
+    {
+        g.setColour (juce::Colour (0xff0d0d10));
+        g.fillRect (0.0f, vy, W, H - vy);
+    }
+
+    // road surface
+    const float roadL = -5.5f, roadR = 9.0f;
+    {
+        juce::Path road;
+        road.startNewSubPath (sx (roadL, zNear), sy (0, zNear));
+        road.lineTo (sx (roadL, zFar), sy (0, zFar));
+        road.lineTo (sx (roadR, zFar), sy (0, zFar));
+        road.lineTo (sx (roadR, zNear), sy (0, zNear));
+        road.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff17171b), 0.0f, vy, juce::Colour (0xff0a0a0c), 0.0f, H, false));
+        g.fillPath (road);
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        for (float X : { roadL + 0.3f, roadR - 0.3f })
+            g.drawLine (sx (X, zNear), sy (0, zNear), sx (X, zFar), sy (0, zFar), 1.5f);
+    }
+    // centre-line dashes rushing towards us
+    for (int k = 0; k < 40; ++k)
+    {
+        const float z0 = 9.0f * (float) k - (float) std::fmod (travel, 9.0);
+        if (z0 < zNear || z0 > 200.0f)
+            continue;
+        const float z1 = z0 + 3.0f;
+        juce::Path dash;
+        dash.startNewSubPath (sx (1.65f, z0), sy (0, z0));
+        dash.lineTo (sx (1.95f, z0), sy (0, z0));
+        dash.lineTo (sx (1.95f, z1), sy (0, z1));
+        dash.lineTo (sx (1.65f, z1), sy (0, z1));
+        dash.closeSubPath();
+        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        g.fillPath (dash);
+    }
+
+    if (bridge)
+    {
+        // suspension towers and cables
+        const float span = 150.0f, towerH = 70.0f;
+        for (int k = 0; k < 5; ++k)
+        {
+            const float zt = span * (float) k + 60.0f - (float) std::fmod (travel, (double) span);
+            for (float X : { -8.0f, 12.0f })
+            {
+                // main cable from this tower back to the previous one (drawn as a sag)
+                juce::Path cable;
+                bool started = false;
+                for (int i = 0; i <= 30; ++i)
+                {
+                    const float z = zt - span + span * (float) i / 30.0f;
+                    if (z < zNear) continue;
+                    const float u = ((float) i / 30.0f - 0.5f) * 2.0f;
+                    const float Y = 8.0f + (towerH - 8.0f) * u * u;
+                    const juce::Point<float> pt (sx (X, z), sy (Y, z));
+                    if (! started) { cable.startNewSubPath (pt); started = true; } else cable.lineTo (pt);
+                    if (i % 3 == 0)
+                        g.setColour (juce::Colour (0xff8a90a8).withAlpha (0.25f)),
+                        g.drawLine (pt.x, pt.y, sx (X, z), sy (0.8f, z), juce::jmax (0.5f, 3.0f / z));
+                }
+                g.setColour (juce::Colour (0xffb0b8d0).withAlpha (0.6f));
+                g.strokePath (cable, juce::PathStrokeType (1.6f));
+                if (zt > zNear && zt < zFar)
+                {
+                    const float w = juce::jmax (1.5f, 2.2f * fl / zt);
+                    g.setColour (juce::Colour (0xff1c1e28));
+                    g.fillRect (sx (X, zt) - w * 0.5f, sy (towerH, zt), w, sy (0, zt) - sy (towerH, zt));
+                    g.setColour (juce::Colour (0xffff3030).withAlpha (0.5f + 0.5f * beatEnv));   // aircraft warning light
+                    g.fillEllipse (sx (X, zt) - 2.0f, sy (towerH, zt) - 4.0f, 4.0f, 4.0f);
+                }
+            }
+            if (zt > zNear && zt < zFar)
+            {
+                g.setColour (juce::Colour (0xff1c1e28));
+                g.fillRect (sx (-8.0f, zt), sy (towerH - 2.0f, zt), sx (12.0f, zt) - sx (-8.0f, zt), juce::jmax (1.5f, 2.0f * fl / zt));
+            }
+        }
+        // railings
+        g.setColour (juce::Colour (0xff60667a).withAlpha (0.8f));
+        for (float X : { -6.0f, 10.0f })
+            g.drawLine (sx (X, zNear), sy (1.1f, zNear), sx (X, zFar), sy (1.1f, zFar), 2.0f);
+    }
+    else
+    {
+        // buildings lining the street, far to near, with lit windows and the odd neon sign
+        for (int side = 0; side < 2; ++side)
+        {
+            const float X = side == 0 ? -10.0f : 14.0f;
+            const int first = (int) std::floor (travel / 16.0);
+            for (int j = first + 26; j >= first; --j)
+            {
+                const float z1 = 16.0f * (float) j - (float) travel;
+                const float z2 = z1 + 14.0f;
+                if (z2 < zNear || z1 > zFar)
+                    continue;
+                const float za = juce::jmax (zNear, z1);
+                juce::Random rnd ((juce::int64) j * 7919 + side * 31);
+                const float h = 12.0f + rnd.nextFloat() * 45.0f;
+                juce::Path facade;
+                facade.startNewSubPath (sx (X, za), sy (0, za));
+                facade.lineTo (sx (X, za), sy (h, za));
+                facade.lineTo (sx (X, z2), sy (h, z2));
+                facade.lineTo (sx (X, z2), sy (0, z2));
+                facade.closeSubPath();
+                g.setColour (juce::Colour (0xff101016).interpolatedWith (juce::Colour (0xff1a1a24), rnd.nextFloat()));
+                g.fillPath (facade);
+                if (za > 140.0f)
+                    continue;
+                for (float wy = 3.0f; wy < h - 2.0f; wy += 3.5f)
+                    for (float wz = z1 + 1.5f; wz < z2 - 1.0f; wz += 3.0f)
+                    {
+                        const bool lit = rnd.nextFloat() < 0.38f;
+                        if (! lit || wz < zNear + 0.5f)
+                            continue;
+                        const juce::Colour c (rnd.nextFloat() < 0.75f ? 0xffffc67a : (rnd.nextFloat() < 0.5f ? 0xffaee0ff : 0xffff7ad0));
+                        const float xa = sx (X, wz - 0.6f), xb = sx (X, wz + 0.6f);
+                        g.setColour (c.withAlpha (0.75f));
+                        g.fillRect (juce::jmin (xa, xb), sy (wy + 1.6f, wz), std::abs (xb - xa), juce::jmax (1.0f, 1.6f * fl / wz));
+                    }
+                if (rnd.nextFloat() < 0.3f && z1 > zNear)
+                {
+                    // neon sign at street level, pulsing with the beat
+                    const juce::Colour neon (rnd.nextBool() ? 0xffff3fa4 : 0xff3fd8ff);
+                    const float zc = z1 + 5.0f, xa = sx (X, zc), xb = sx (X, zc + 4.0f);
+                    g.setColour (neon.withAlpha (0.55f + 0.45f * beatEnv));
+                    g.fillRect (juce::jmin (xa, xb), sy (4.5f, zc), std::abs (xb - xa), juce::jmax (1.5f, 1.0f * fl / zc));
+                }
+            }
+        }
+    }
+
+    // street lights: one per bar on each side, each casting a pool of light
+    {
+        const float spacing = 30.0f;
+        const float poleH = bridge ? 6.0f : 8.0f;
+        const juce::Colour lamp = bridge ? juce::Colour (0xffe8f2ff) : juce::Colour (0xffffb35a);
+        for (int k = 14; k >= 0; --k)
+        {
+            for (int side = 0; side < 2; ++side)
+            {
+                const float X = side == 0 ? (bridge ? -6.0f : -7.0f) : (bridge ? 10.0f : 11.0f);
+                const float z = spacing * (float) k + (side == 0 ? 0.0f : spacing * 0.5f) - (float) std::fmod (travel, (double) spacing);
+                if (z < zNear || z > 400.0f)
+                    continue;
+                const float armX = X + (side == 0 ? 1.6f : -1.6f);
+                g.setColour (juce::Colour (0xff22242c));
+                g.drawLine (sx (X, z), sy (0, z), sx (X, z), sy (poleH, z), juce::jmax (0.8f, 0.25f * fl / z));
+                g.drawLine (sx (X, z), sy (poleH, z), sx (armX, z), sy (poleH, z), juce::jmax (0.6f, 0.15f * fl / z));
+                const float r = juce::jlimit (1.5f, 9.0f, 1.4f * fl / z);
+                const auto c = juce::Point<float> (sx (armX, z), sy (poleH - 0.2f, z));
+                g.setGradientFill (juce::ColourGradient (lamp.withAlpha (0.9f), c.x, c.y, lamp.withAlpha (0.0f), c.x + r * 3.0f, c.y, true));
+                g.fillEllipse (c.x - r * 3.0f, c.y - r * 3.0f, r * 6.0f, r * 6.0f);
+                // light pool on the road
+                const float px = sx (armX, z), py = sy (0, z);
+                const float pw = juce::jmin (160.0f, 5.0f * fl / z), ph = juce::jmin (40.0f, 1.2f * fl / z);
+                g.setGradientFill (juce::ColourGradient (lamp.withAlpha (0.16f), px, py, lamp.withAlpha (0.0f), px + pw, py, true));
+                g.fillEllipse (px - pw, py - ph, pw * 2.0f, ph * 2.0f);
+            }
+        }
+    }
+
+    // oncoming traffic (on the right: we're driving on the left)
+    for (int m = 0; m < 3; ++m)
+    {
+        double zc = std::fmod ((double) m * 140.0 + 300.0 - travel * 2.2, 420.0);
+        if (zc < 0.0) zc += 420.0;
+        const float z = (float) zc + zNear;
+        if (z > 300.0f)
+            continue;
+        for (float dx : { -0.75f, 0.75f })
+        {
+            const auto c = juce::Point<float> (sx (4.6f + dx, z), sy (0.7f, z));
+            const float r = juce::jlimit (1.5f, 7.0f, 0.9f * fl / z);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.95f), c.x, c.y,
+                                                     juce::Colour (0xffcfe4ff).withAlpha (0.0f), c.x + r * 4.0f, c.y, true));
+            g.fillEllipse (c.x - r * 4.0f, c.y - r * 4.0f, r * 8.0f, r * 8.0f);
+        }
+    }
+    // the car in front of us
+    {
+        const float z = 24.0f + 3.0f * std::sin (clock * 0.3f);
+        const float brake = 0.5f + 0.5f * beatEnv;
+        for (float dx : { -0.7f, 0.7f })
+        {
+            const auto c = juce::Point<float> (sx (dx, z), sy (0.9f, z));
+            const float r = 0.5f * fl / z;
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff2020).withAlpha (0.9f * brake), c.x, c.y,
+                                                     juce::Colour (0xffff2020).withAlpha (0.0f), c.x + r * 4.0f, c.y, true));
+            g.fillEllipse (c.x - r * 4.0f, c.y - r * 4.0f, r * 8.0f, r * 8.0f);
+        }
+        g.setColour (juce::Colour (0xff050507));
+        g.fillRect (sx (-0.95f, z), sy (1.4f, z), sx (0.95f, z) - sx (-0.95f, z), 0.8f * fl / z);
+    }
+
+    // inside the car: roof, pillars, dashboard, steering wheel, head unit
+    g.setColour (juce::Colour (0xff060608));
+    g.fillRect (0.0f, 0.0f, W, 34.0f);
+    {
+        juce::Path pillars;
+        pillars.startNewSubPath (0, 0); pillars.lineTo (90, 0); pillars.lineTo (225, 300); pillars.lineTo (0, 300); pillars.closeSubPath();
+        pillars.startNewSubPath (W, 0); pillars.lineTo (W - 90, 0); pillars.lineTo (W - 225, 300); pillars.lineTo (W, 300); pillars.closeSubPath();
+        g.fillPath (pillars);
+        juce::Path dash;
+        dash.startNewSubPath (0, 300);
+        dash.cubicTo (W * 0.3f, 255.0f, W * 0.7f, 255.0f, W, 300.0f);
+        dash.lineTo (W, H); dash.lineTo (0, H); dash.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff15151a), 0.0f, 260.0f, juce::Colour (0xff050506), 0.0f, H, false));
+        g.fillPath (dash);
+        juce::Path wheel;
+        wheel.addCentredArc (330.0f, 450.0f, 150.0f, 150.0f, 0.0f, -0.95f * pi * 0.5f, 0.95f * pi * 0.5f, true);
+        g.setColour (juce::Colour (0xff030304));
+        g.strokePath (wheel, juce::PathStrokeType (26.0f));
+        g.setColour (juce::Colour (0xff09090b));
+        g.fillRect (vx + 60.0f, 300.0f, 170.0f, 60.0f);
+        // dashboard glow in the plugin's light colour
+        g.setColour (look.light.withAlpha (0.35f));
+        g.fillRect (250.0f, 282.0f, 160.0f, 2.0f);
     }
 }
 

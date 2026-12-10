@@ -115,6 +115,10 @@ private:
     std::atomic<float>* outputParam = nullptr;
     std::atomic<float>* listenParam = nullptr;
     std::atomic<float>* levelMatchParam = nullptr;
+    std::atomic<float>* musicLevelParam = nullptr;
+    std::atomic<float>* crowdSoloParam = nullptr;
+    juce::SmoothedValue<float> musicSmooth;
+    double musicPreMs = 0.0, totalPreMs = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VenueSimProcessor)
 };

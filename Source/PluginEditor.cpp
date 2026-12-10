@@ -12,7 +12,7 @@ namespace
         return juce::Font (juce::FontOptions (size, bold ? juce::Font::bold : juce::Font::plain));
     }
 
-    constexpr int panelH = 340;
+    constexpr int panelH = 390;
 }
 
 //==============================================================================
@@ -338,11 +338,9 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
     addAndMakeVisible (builtInCrowd);
     addAndMakeVisible (crowdFileLabel);
 
-    const char* ids[]   = { "crowd", "crowdNoise", "drive", "mix", "output" };
-    const char* names[] = { "CROWD", "CROWD NOISE", "PA DRIVE", "MIX", "OUTPUT" };
+    const char* ids[]   = { "crowd", "drive", "mix", "output" };
+    const char* names[] = { "CROWD", "PA DRIVE", "MIX", "OUTPUT" };
     const char* tips[]  = { "Crowd: how packed the room is. More people = less reverb, softer highs, and more dancers in the picture",
-                            "Crowd noise: how loud the crowd is. Built-in roar and whistles, or your own recording. "
-                            "It plays into the room and stops when you stop Ableton",
                             "PA drive: how hard the sound system is pushed. More = gritty and squashed. Watch PA SQUASH in the meter",
                             "Mix: 100% = full venue. Lower it to blend your untouched track back in",
                             "Output: volume trim for the whole plugin" };
@@ -365,10 +363,65 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
         addAndMakeVisible (k.label);
     }
 
+    // ---- mixer
+    auto setupFader = [this] (juce::Slider& sl, const char* id, const juce::String& tip,
+                              std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& att)
+    {
+        sl.setSliderStyle (juce::Slider::LinearHorizontal);
+        sl.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        sl.setColour (juce::Slider::trackColourId, juce::Colour (0xff55555c));
+        sl.setColour (juce::Slider::thumbColourId, juce::Colours::white);
+        sl.setTooltip (tip);
+        att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, sl);
+        addAndMakeVisible (sl);
+    };
+    setupFader (musicFader, "musicLevel", "Music: the level of your track in the venue. Pull it down to hear more crowd. Double-click to reset", musicAttach);
+    setupFader (crowdFader, "crowdNoise", "Crowd: how loud the crowd is (built-in roar and whistles, or your own recording). "
+                                          "It plays into the room and stops when you stop Ableton", crowdAttach);
+    musicFader.setDoubleClickReturnValue (true, 0.0);
+    soloCrowd.setClickingTogglesState (true);
+    soloCrowd.setTooltip ("Solo crowd: hear only the crowd in the room, with your music muted. Click again to bring the music back");
+    soloAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "crowdSolo", soloCrowd);
+    addAndMakeVisible (soloCrowd);
+    for (auto* l : { &musicValue, &crowdValue, &darknessValue })
+    {
+        l->setFont (font (11.0f, true));
+        l->setJustificationType (juce::Justification::centredRight);
+        l->setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.8f));
+        l->setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (l);
+    }
+
+    // ---- car route
+    routeBox.addItemList ({ "City", "Bridge", "Both" }, 1);
+    routeBox.setTooltip ("Car drive: through the city, over a suspension bridge, or both (switches every 16 bars). "
+                         "One street light passes per bar, so the drive moves with your track");
+    routeAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "carRoute", routeBox);
+    addChildComponent (routeBox);
+
+    // ---- animation quality (saved with the project, not automatable)
+    animBox.addItemList ({ "Smooth (30 fps)", "Eco (15 fps)", "Off (still picture)" }, 1);
+    animBox.setTooltip ("Animation: how smoothly the picture moves. Eco halves the drawing work; Off shows a still picture. "
+                        "The sound is exactly the same in every setting, and nothing is drawn while the plugin window is closed");
+    animBox.onChange = [this]
+    {
+        setAnimMode (animBox.getSelectedItemIndex());
+        proc.apvts.state.setProperty ("animMode", animMode, nullptr);
+    };
+    addAndMakeVisible (animBox);
+    animMode = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("animMode", 0));
+    animBox.setSelectedItemIndex (animMode, juce::dontSendNotification);
+
     setSize (VenueScene::sceneWidth, sceneH + panelH);
     lastFrameMs = juce::Time::getMillisecondCounterHiRes();
     syncFromParameters();
-    startTimerHz (30);
+    setAnimMode (animMode);
+}
+
+void VenueSimEditor::setAnimMode (int mode)
+{
+    animMode = juce::jlimit (0, 2, mode);
+    startTimerHz (animMode == 0 ? 30 : animMode == 1 ? 15 : 5);
 }
 
 VenueSimEditor::~VenueSimEditor()
@@ -450,18 +503,20 @@ void VenueSimEditor::syncFromParameters()
     }
     // Phone / car / laptop: hide everything that doesn't apply
     const bool poles = ! check && scene.hasPillarLights();
-    if (check != checkModeShown || poles != polesShown)
+    const bool car = juce::String (venues[v].id) == "car";
+    if (check != checkModeShown || poles != polesShown || car != carShown)
     {
         checkModeShown = check;
         polesShown = poles;
-        for (int k : { 0, 1 })
-        {
-            knobs[(size_t) k].slider.setVisible (! check);
-            knobs[(size_t) k].label.setVisible (! check);
-        }
+        carShown = car;
+        knobs[0].slider.setVisible (! check);
+        knobs[0].label.setVisible (! check);
         for (auto* c : std::initializer_list<juce::Component*> { &showBox, &strobeBox, &darkness, &loadCrowd, &builtInCrowd,
-                                                                 &crowdFileLabel, &swatches, &phones, &flashes })
+                                                                 &crowdFileLabel, &swatches, &phones, &flashes,
+                                                                 &musicFader, &crowdFader, &soloCrowd, &musicValue,
+                                                                 &crowdValue, &darknessValue })
             c->setVisible (! check);
+        routeBox.setVisible (car);
         for (auto* b : positionButtons)
             b->setVisible (! check);
         poleBox.setVisible (poles);
@@ -475,6 +530,14 @@ void VenueSimEditor::syncFromParameters()
     if (crowdFileLabel.getText() != labelText && crowdFileLabel.getText() != "Couldn't read that file")
         crowdFileLabel.setText (labelText, juce::dontSendNotification);
     builtInCrowd.setToggleState (name.isEmpty(), juce::dontSendNotification);
+
+    const float mdb = proc.apvts.getRawParameterValue ("musicLevel")->load();
+    musicValue.setText (soloCrowd.getToggleState() ? juce::String ("MUTED") : mdb <= -39.9f ? juce::String ("OFF")
+                        : (mdb > 0.0f ? "+" : "") + juce::String (mdb, 1) + " dB", juce::dontSendNotification);
+    crowdValue.setText (juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("crowdNoise")->load() * 100.0f)) + "%",
+                        juce::dontSendNotification);
+    darknessValue.setText (juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("darkness")->load() * 100.0f)) + "%",
+                           juce::dontSendNotification);
 }
 
 void VenueSimEditor::timerCallback()
@@ -498,11 +561,14 @@ void VenueSimEditor::timerCallback()
         idleBeat += dt * bpm / 60.0 * 0.5; // gentle sway while stopped
         beat = idleBeat;
     }
+    if (animMode == 2)
+        beat = 16.05;   // still picture: a moment just after the kick
     const float target = playing ? 1.0f : 0.2f;
     energy += (target - energy) * (float) juce::jmin (1.0, dt * 3.0);
 
     renderFrameForTest (beat, playing);
-    scene.advance ((float) dt);
+    if (animMode != 2)
+        scene.advance ((float) dt);
     scene.setTempo (beat, bpm, playing, energy, proc.meterLevel.load());
     scene.repaint();
     meter.repaint();
@@ -523,6 +589,7 @@ void VenueSimEditor::renderFrameForTest (double beat, bool playing)
     look.phones = proc.apvts.getRawParameterValue ("phones")->load();
     look.flashes = proc.apvts.getRawParameterValue ("flashes")->load();
     look.poles = (int) proc.apvts.getRawParameterValue ("poleLights")->load();
+    look.carRoute = (int) proc.apvts.getRawParameterValue ("carRoute")->load();
     scene.setLook (look);
     scene.setTempo (beat, proc.hostBpm.load(), playing, playing ? 1.0f : 0.2f, 0.6f);
 
@@ -553,11 +620,14 @@ void VenueSimEditor::paint (juce::Graphics& g)
         g.drawText ("SHOW", 22, sceneH + 208, 100, 14, juce::Justification::left);
         g.drawText ("STROBE", 170, sceneH + 208, 100, 14, juce::Justification::left);
         g.drawText ("DARKNESS", 318, sceneH + 208, 100, 14, juce::Justification::left);
-        g.drawText ("CROWD SOUND", 22, sceneH + 264, 200, 14, juce::Justification::left);
+        g.drawText ("MIXER", 22, sceneH + 264, 200, 14, juce::Justification::left);
+        g.drawText ("MUSIC", 22, sceneH + 286, 60, 14, juce::Justification::left);
+        g.drawText ("CROWD", 22, sceneH + 318, 60, 14, juce::Justification::left);
         g.drawText ("PHONES", 486, sceneH + 208, 100, 14, juce::Justification::left);
         g.drawText ("FLASHES", 596, sceneH + 208, 100, 14, juce::Justification::left);
         if (polesShown)
             g.drawText ("PILLAR LIGHTS", 706, sceneH + 208, 120, 14, juce::Justification::left);
+        g.drawText ("ANIMATION", 486, sceneH + 264, 120, 14, juce::Justification::left);
 
         g.setFont (font (10.5f));
         g.setColour (textDim.withAlpha (0.6f));
@@ -569,6 +639,11 @@ void VenueSimEditor::paint (juce::Graphics& g)
         g.setColour (textDim.withAlpha (0.8f));
         g.drawText ("Checking how your track translates off the big rig. Flick VENUE / STUDIO to compare.",
                     22, sceneH + 100, 440, 16, juce::Justification::left);
+        g.setColour (textDim);
+        g.setFont (font (11.0f, true));
+        g.drawText ("ANIMATION", 486, sceneH + 264, 120, 14, juce::Justification::left);
+        if (carShown)
+            g.drawText ("CAR ROUTE", 22, sceneH + 152, 120, 14, juce::Justification::left);
     }
 
     g.setFont (font (11.5f));
@@ -601,9 +676,19 @@ void VenueSimEditor::resized()
     strobeBox.setBounds (170, sceneH + 226, 140, 26);
     darkness.setBounds (314, sceneH + 226, 140, 26);
 
-    loadCrowd.setBounds (m, sceneH + 282, 140, 28);
-    builtInCrowd.setBounds (170, sceneH + 282, 90, 28);
-    crowdFileLabel.setBounds (266, sceneH + 282, 210, 28);
+    darknessValue.setBounds (394, sceneH + 206, 60, 16);
+    musicFader.setBounds (70, sceneH + 280, 190, 26);
+    musicValue.setBounds (262, sceneH + 284, 52, 16);
+    soloCrowd.setBounds (322, sceneH + 280, 148, 28);
+    crowdFader.setBounds (70, sceneH + 312, 190, 26);
+    crowdValue.setBounds (262, sceneH + 316, 52, 16);
+    loadCrowd.setBounds (322, sceneH + 312, 84, 28);
+    builtInCrowd.setBounds (410, sceneH + 312, 60, 28);
+    crowdFileLabel.setBounds (m, sceneH + 340, 450, 18);
+    loadCrowd.setButtonText ("LOAD...");
+
+    animBox.setBounds (486, sceneH + 282, 150, 26);
+    routeBox.setBounds (m, sceneH + 170, 140, 26);
 
     phones.setBounds (482, sceneH + 226, 104, 26);
     flashes.setBounds (592, sceneH + 226, 104, 26);

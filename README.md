@@ -1,4 +1,4 @@
-# Venue Simulator (v0.4)
+# Venue Simulator (v0.5)
 
 A VST3 plugin for Ableton. Pick a venue, see it, and hear your track as if it's
 playing there: through a big PA, in that room, from where you're standing. The
@@ -11,10 +11,10 @@ when you stop Ableton.
 | Control | What it does |
 |---|---|
 | **Venue** | Concrete Warehouse, Depot (Warehouse Project style), Industrial Hall, Basement Club, Festival Stage, Derelict Bunker (gritty) |
-| **Check on** | Phone, Car, Laptop: hear how the track translates off the big rig |
+| **Check on** | Phone, Car, Laptop: hear how the track translates off the big rig. Car shows a night drive through the city or over a bridge |
 | **Where you're standing** | Front / Middle / Back presets, or **drag YOU ARE HERE** anywhere in the crowd (left/right too) |
 | **Crowd** | Empty to rammed. More people means less reverb, softer highs and more dancers |
-| **Crowd Noise** | Built-in roar, swells and whistles, or **load your own recording** (it loops automatically) |
+| **Mixer: Music / Crowd** | Faders for your track and the crowd in the room, plus **Solo Crowd**. Crowd is the built-in roar and whistles, or **load your own recording** (it loops automatically) |
 | **PA Drive** | How hard the sound system is pushed (saturation and squash) |
 | **Mix** | 100% = full venue. Lower it to blend in your dry track |
 | **Output** | Volume trim |
@@ -23,7 +23,8 @@ when you stop Ableton.
 | **Light colour** | 9 options (V = venue colour, rainbow = changes every bar) |
 | **Show** | Classic, Lasers, Scanners, Blinders, Dark |
 | **Strobe** | Off, White, Colour, Colour burst (visual only) |
-| **Darkness** | Turns the house lights down, all the way to pitch black |
+| **Darkness** | Turns the house lights, stage glow, screens and DJ down, all the way to pitch black (the light show stays) |
+| **Animation** | Smooth (30 fps), Eco (15 fps) or Off. The sound is the same in every setting |
 | **Phones** | How many people are filming the DJ |
 | **Flashes** | How often their camera flashes fire at the stage |
 | **Pillar lights** | Warehouse and Depot: lights where the pillars meet the roof. All together, Run, Run & back, Flash, Alternate, Random |

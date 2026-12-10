@@ -179,6 +179,62 @@ int main (int argc, char** argv)
         setParam (proc, "crowdNoise", 0.3f);
     }
 
+    // Mixer: solo crowd = same output with or without music; music fader survives level matching
+    {
+        setParam (proc, "venue", 0.0f);
+        setParam (proc, "distance", 0.5f);
+        setParam (proc, "crowdNoise", 0.5f);
+        proc.clearCrowdFile();
+        auto loudness = [&] (float musicDb, bool solo, bool withMusic)
+        {
+            setParam (proc, "musicLevel", musicDb);
+            setParam (proc, "crowdSolo", solo ? 1.0f : 0.0f);
+            settle();
+            juce::AudioBuffer<float> warm;
+            warm.makeCopyOf (loop);
+            warm.setSize (2, (int) (4 * sr), true);
+            if (! withMusic) warm.clear();
+            run (warm);
+            juce::AudioBuffer<float> buf;
+            buf.makeCopyOf (warm);
+            if (withMusic) { buf.makeCopyOf (loop); buf.setSize (2, (int) (4 * sr), true); }
+            run (buf);
+            const float r = buf.getRMSLevel (0, 0, buf.getNumSamples());
+            return juce::Decibels::gainToDecibels (r);
+        };
+        const float full = loudness (0.0f, false, true);
+        const float minus12 = loudness (-12.0f, false, true);
+        const float soloWith = loudness (0.0f, true, true);
+        const float soloWithout = loudness (0.0f, true, false);
+        std::printf ("mixer: music 0 dB %.1f dB, music -12 dB %.1f dB (drop %.1f), solo crowd with music %.1f dB / without %.1f dB\n",
+                     full, minus12, full - minus12, soloWith, soloWithout);
+        setParam (proc, "musicLevel", 0.0f);
+        setParam (proc, "crowdSolo", 0.0f);
+        setParam (proc, "crowdNoise", 0.3f);
+    }
+
+    // CPU: how long 60 s of audio takes to process
+    for (int withFile = 0; withFile < 2; ++withFile)
+    {
+        if (withFile && crowdFile.existsAsFile()) proc.loadCrowdFile (crowdFile);
+        setParam (proc, "venue", 0.0f);
+        setParam (proc, "distance", 0.9f);
+        proc.refreshImpulse (true);
+        settle();
+        juce::AudioBuffer<float> chunk (2, block);
+        const int blocks = (int) (60.0 * sr / block);
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int ch = 0; ch < 2; ++ch) chunk.copyFrom (ch, 0, loop, ch, (b * block) % (int) (4 * sr), block);
+            proc.processBlock (chunk, midi);
+        }
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        std::printf ("CPU (%s): 60 s of audio in %.0f ms = %.1f%% of one core\n", withFile ? "own crowd file" : "built-in crowd",
+                     ms, ms / 600.0);
+    }
+    proc.clearCrowdFile();
+
     std::printf ("meter: %.1f LUFS, peak %.1f dB, squash %.1f dB, match %.1f dB\n",
                  proc.meterLufs.load(), proc.meterPeakDb.load(), proc.meterSquashDb.load(), proc.meterMatchDb.load());
 
@@ -186,14 +242,12 @@ int main (int argc, char** argv)
     juce::PNGImageFormat png;
     struct Shot { int venue; float distance, side; int colour, show, strobe; float darkness, crowd, phones, flashes; int poles; double beat; const char* tag; };
     const Shot shots[] = {
-        { 5, 0.6f, 0.0f, 0, 0, 0, 0.3f, 0.9f, 0.5f, 0.8f, 1, 16.05, "depot_classic_together" },
-        { 5, 0.4f, 0.3f, 7, 2, 0, 0.5f, 0.9f, 0.8f, 1.0f, 2, 16.6, "depot_scanners_run" },
-        { 5, 0.8f, -0.2f, 3, 4, 0, 0.9f, 1.0f, 0.3f, 0.5f, 3, 18.55, "depot_dark_runback" },
-        { 5, 0.5f, 0.0f, 8, 1, 0, 0.6f, 0.8f, 0.6f, 0.6f, 6, 17.02, "depot_lasers_random" },
-        { 0, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.7f, 0.4f, 0.6f, 4, 16.03, "warehouse_poles_flash" },
-        { 3, 0.5f, 0.0f, 0, 3, 0, 0.3f, 0.8f, 1.0f, 1.0f, 0, 31.02, "festival_blinders_phones_djfist" },
-        { 2, 0.5f, 0.0f, 5, 4, 2, 1.0f, 0.9f, 0.4f, 0.3f, 0, 16.03, "basement_dark" },
-        { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.1, "car_hidden_controls" } };
+        { 5, 0.6f, 0.0f, 0, 0, 0, 0.0f, 0.9f, 0.5f, 0.4f, 1, 16.05, "depot_dark0" },
+        { 5, 0.6f, 0.0f, 0, 0, 0, 0.5f, 0.9f, 0.5f, 0.4f, 1, 16.05, "depot_dark50" },
+        { 5, 0.6f, 0.0f, 0, 0, 0, 0.85f, 0.9f, 0.5f, 0.4f, 1, 16.05, "depot_dark85" },
+        { 5, 0.6f, 0.0f, 0, 4, 2, 1.0f, 0.9f, 0.5f, 0.4f, 0, 16.03, "depot_dark100_colourstrobe" },
+        { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.4, "car_city" },
+        { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.4, "car_bridge" } };
     proc.hostBpm = 150.0;
     for (auto s : shots)
     {
@@ -208,6 +262,7 @@ int main (int argc, char** argv)
         setParam (proc, "phones", s.phones);
         setParam (proc, "flashes", s.flashes);
         setParam (proc, "poleLights", (float) s.poles);
+        setParam (proc, "carRoute", juce::String (s.tag) == "car_bridge" ? 1.0f : 0.0f);
         setParam (proc, "listen", 0.0f);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         auto* e = dynamic_cast<VenueSimEditor*> (ed.get());
@@ -224,7 +279,7 @@ int main (int argc, char** argv)
     // How long one animation frame takes to draw (should be well under 33 ms)
     for (int show = 0; show < numLightShows; ++show)
     {
-        setParam (proc, "venue", 5.0f);
+        setParam (proc, "venue", show == 4 ? 7.0f : 5.0f);   // last run: car drive
         setParam (proc, "crowd", 1.0f);
         setParam (proc, "phones", 1.0f);
         setParam (proc, "flashes", 1.0f);
@@ -239,7 +294,7 @@ int main (int argc, char** argv)
             juce::Graphics g (img);
             ed->paintEntireComponent (g, true);
         }
-        std::printf ("frame draw time (%s): %.1f ms\n", lightShowNames[show], (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0);
+        std::printf ("frame draw time (%s): %.1f ms\n", show == 4 ? "car drive" : lightShowNames[show], (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0);
     }
     std::printf ("done\n");
     proc.setPlayHead (nullptr);
