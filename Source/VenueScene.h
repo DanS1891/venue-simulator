@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <vector>
+#include <array>
 #include "VenueData.h"
 
 // The picture at the top of the plugin: the venue, its lights and the crowd,
@@ -16,7 +17,9 @@ public:
         float distance = 0.5f, side = 0.0f, density = 0.6f, darkness = 0.3f;
         float phones = 0.3f, flashes = 0.2f;
         juce::Colour light { 0xffff2a3a };
-        int show = 0, strobe = 0, poles = 3, carRoute = 0;
+        int show = 0, strobe = 0, poles = 3, carRoute = 0, carSpeed = 2, streetLights = 0, buildingLights = 0;
+        bool atPreset = false;     // standing on a Front/Middle/Back preset: hide the marker
+        int timeOfDay = 2;         // 0 day, 1 evening, 2 night (outdoor scenes)
         bool studio = false;
     };
 
@@ -29,6 +32,7 @@ public:
     // Called while the user drags the marker: distance 0..1 (front..back), side -1..1
     std::function<void (float distance, float side)> onMarkerMoved;
     std::function<void()> onDragStart, onDragEnd;
+    std::function<void (int)> onTimeOfDay;
 
     void paint (juce::Graphics&) override;
     void paintScene (juce::Graphics&);
@@ -96,6 +100,10 @@ private:
     void drawOverlay (juce::Graphics&);
 
     juce::Point<float> markerPoint() const;
+    bool showsTimeOfDay() const { return is ("car") || is ("festival"); }
+    juce::Rectangle<float> timeIcon (int i) const { return { (float) sceneWidth - 22.0f - (float) (3 - i) * 30.0f, 66.0f, 26.0f, 26.0f }; }
+    void drawTimeIcons (juce::Graphics&);
+    juce::Colour crowdBase { juce::Colours::black };
     void moveMarkerTo (juce::Point<float>);
 
     int venue = -1;
@@ -111,4 +119,12 @@ private:
     std::vector<Person> people;
     std::vector<Walker> walkers;
     float clock = 0.0f;
+
+    // Phones are drawn from pre-made pictures (one per size), rebuilt only when
+    // the light colour changes. Much cheaper than drawing hundreds of glows each frame.
+    static constexpr int numPhoneSizes = 16;
+    std::array<juce::Image, numPhoneSizes> phoneSprites;
+    juce::Colour phoneSpriteColour;
+    juce::Image flashSprite;
+    const juce::Image& phoneSprite (float size);
 };

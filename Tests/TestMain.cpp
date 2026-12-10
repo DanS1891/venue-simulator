@@ -61,6 +61,8 @@ int main (int argc, char** argv)
     proc.setPlayHead (&head);
     proc.setPlayConfigDetails (2, 2, sr, block);
     proc.prepareToPlay (sr, block);
+    std::printf ("default crowd file: %s -> using it: %s\n", VenueSimProcessor::defaultCrowdFile().getFullPathName().toRawUTF8(),
+                 proc.isUsingDefaultCrowd() ? "yes" : "no");
 
     const auto loop = makeLoop (sr, 7.0);
     juce::WavAudioFormat wav;
@@ -247,7 +249,11 @@ int main (int argc, char** argv)
         { 5, 0.6f, 0.0f, 0, 0, 0, 0.85f, 0.9f, 0.5f, 0.4f, 1, 16.05, "depot_dark85" },
         { 5, 0.6f, 0.0f, 0, 4, 2, 1.0f, 0.9f, 0.5f, 0.4f, 0, 16.03, "depot_dark100_colourstrobe" },
         { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.4, "car_city" },
-        { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.4, "car_bridge" } };
+        { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.4, "car_bridge" },
+        { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.4, "car_day" },
+        { 7, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, 0.3f, 0.2f, 0, 16.4, "car_evening" },
+        { 3, 0.5f, 0.0f, 0, 0, 0, 0.0f, 0.8f, 0.4f, 0.0f, 0, 16.1, "festival_day" },
+        { 3, 0.5f, 0.0f, 0, 0, 0, 0.0f, 0.8f, 0.4f, 0.2f, 0, 16.1, "festival_evening" } };
     proc.hostBpm = 150.0;
     for (auto s : shots)
     {
@@ -263,6 +269,11 @@ int main (int argc, char** argv)
         setParam (proc, "flashes", s.flashes);
         setParam (proc, "poleLights", (float) s.poles);
         setParam (proc, "carRoute", juce::String (s.tag) == "car_bridge" ? 1.0f : 0.0f);
+        const juce::String tagS (s.tag);
+        setParam (proc, "timeOfDay", tagS.endsWith ("_day") ? 0.0f : tagS.endsWith ("_evening") ? 1.0f : 2.0f);
+        setParam (proc, "streetLights", tagS == "car_bridge" ? 3.0f : tagS == "car_city" ? 2.0f : 0.0f);
+        setParam (proc, "buildingLights", tagS == "car_city" ? 4.0f : 0.0f);
+        setParam (proc, "lightColour", juce::String (s.tag).startsWith ("car") ? 5.0f : (float) s.colour);
         setParam (proc, "listen", 0.0f);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         auto* e = dynamic_cast<VenueSimEditor*> (ed.get());
@@ -295,6 +306,42 @@ int main (int argc, char** argv)
             ed->paintEntireComponent (g, true);
         }
         std::printf ("frame draw time (%s): %.1f ms\n", show == 4 ? "car drive" : lightShowNames[show], (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0);
+    }
+    // Resized window (125%) and small (75%)
+    for (float sc : { 0.75f, 1.25f })
+    {
+        setParam (proc, "venue", 5.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setSize (juce::roundToInt (1040 * sc), juce::roundToInt (810 * sc));
+        dynamic_cast<VenueSimEditor*> (ed.get())->renderFrameForTest (16.05, true);
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = out.getChildFile ("gui_scale_" + juce::String (juce::roundToInt (sc * 100)) + ".png");
+        f.deleteFile();
+        juce::FileOutputStream os (f);
+        png.writeImageToStream (img, os);
+        std::printf ("window at %d%%: %d x %d\n", juce::roundToInt (sc * 100), img.getWidth(), img.getHeight());
+    }
+
+    // Phones cost: frame time with no phones vs all phones + flashes
+    for (float ph : { 0.0f, 0.5f, 1.0f })
+    {
+        setParam (proc, "venue", 5.0f);
+        setParam (proc, "crowd", 1.0f);
+        setParam (proc, "lightShow", 0.0f);
+        setParam (proc, "phones", ph);
+        setParam (proc, "flashes", ph);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* e = dynamic_cast<VenueSimEditor*> (ed.get());
+        juce::Image img (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 20; ++i)
+        {
+            e->renderFrameForTest (16.0 + i * 0.083, true);
+            e->advanceForTest (0.033f);
+            juce::Graphics g (img);
+            ed->paintEntireComponent (g, true);
+        }
+        std::printf ("phones %3d%%: frame %.1f ms\n", juce::roundToInt (ph * 100), (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0);
     }
     std::printf ("done\n");
     proc.setPlayHead (nullptr);

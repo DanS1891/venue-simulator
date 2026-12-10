@@ -55,6 +55,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    static constexpr int baseW = 1040, baseH = 420 + 390;   // the layout is designed at this size, then scaled
+
     // Used by the test app to draw a frame at a given point in the music.
     void renderFrameForTest (double beat, bool playing);
     void advanceForTest (float seconds) { scene.advance (seconds); }
@@ -68,6 +70,18 @@ private:
     VenueSimProcessor& proc;
     VenueLookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 300 };
+
+    // Everything lives in this panel, drawn at the design size and scaled to the window
+    struct Content : juce::Component
+    {
+        std::function<void (juce::Graphics&)> painter;
+        void paint (juce::Graphics& g) override { if (painter) painter (g); }
+    };
+    Content content;
+    void paintPanel (juce::Graphics&);
+    void layoutContent();
+    juce::ComboBox sizeBox;
+    bool constructed = false;
 
     VenueScene scene;
     juce::OwnedArray<juce::TextButton> venueButtons, positionButtons;
@@ -107,8 +121,8 @@ private:
     int cpuCounter = 0;
 
     // car route + animation quality
-    juce::ComboBox routeBox, animBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> routeAttach;
+    juce::ComboBox routeBox, animBox, speedBox, streetBox, buildingBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> routeAttach, speedAttach, streetAttach, buildingAttach;
     int animMode = 0;          // 0 smooth (30 fps), 1 eco (15 fps), 2 off
     bool carShown = false;
     void setAnimMode (int mode);

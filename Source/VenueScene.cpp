@@ -298,6 +298,35 @@ void VenueScene::paintScene (juce::Graphics& g)
     else if (background.isValid())
         g.drawImage (background, getLocalBounds().toFloat(), juce::RectanglePlacement::fillDestination);
 
+    // daylight / sunset over the open-air festival
+    crowdBase = juce::Colours::black;
+    if (is ("festival") && look.timeOfDay < 2)
+    {
+        const bool day = look.timeOfDay == 0;
+        juce::ColourGradient sky (day ? juce::Colour (0xff5f9ad6) : juce::Colour (0xff3a2558), 0.0f, 0.0f,
+                                  day ? juce::Colour (0xffcfe3f2) : juce::Colour (0xffff9a5a), 0.0f, 254.0f, false);
+        if (! day) sky.addColour (0.55, juce::Colour (0xffc5506a));
+        g.setGradientFill (sky);
+        g.saveState();
+        g.excludeClipRegion ({ 226, 96, 588, 164 });     // keep the stage structure
+        g.setOpacity (day ? 0.82f : 0.7f);
+        g.fillRect (0.0f, 0.0f, W, 254.0f);
+        g.restoreState();
+        if (day)
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffff8e0), 170.0f, 60.0f, juce::Colour (0x00fff8e0), 230.0f, 60.0f, true));
+            g.fillEllipse (110.0f, 0.0f, 120.0f, 120.0f);
+            g.setColour (juce::Colour (0xff7d8a72).withAlpha (0.55f));      // the field
+            g.fillRect (0.0f, 254.0f, W, H - 254.0f);
+        }
+        else
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffc070), 820.0f, 240.0f, juce::Colour (0x00ff9050), 900.0f, 240.0f, true));
+            g.fillEllipse (740.0f, 160.0f, 160.0f, 160.0f);
+        }
+        crowdBase = day ? juce::Colour (0xff2c2a2e) : juce::Colour (0xff1a1216);
+    }
+
     // house lights down
     if (dark > 0.0f)
     {
@@ -310,7 +339,8 @@ void VenueScene::paintScene (juce::Graphics& g)
     if (! is ("car"))
     {
         const auto c = layout.stage;
-        const float a = (0.16f + 0.4f * beatEnv) * washScale[show] * (1.0f - 0.9f * dark);
+        const float a = (0.16f + 0.4f * beatEnv) * washScale[show] * (1.0f - 0.9f * dark)
+                        * (is ("festival") && look.timeOfDay == 0 ? 0.4f : 1.0f);
         juce::ColourGradient wash (look.light.withAlpha (juce::jlimit (0.0f, 1.0f, a)), c.x, c.y,
                                    look.light.withAlpha (0.0f), c.x + layout.glowRadius, c.y, true);
         g.setGradientFill (wash);
@@ -587,7 +617,7 @@ void VenueScene::drawPerson (juce::Graphics& g, const Person& p, float beatEnv, 
 
     const float shade = 1.0f - p.shade;   // nearer the stage = more lit
     const auto lit = look.light.withMultipliedBrightness (0.5f);
-    const auto body = juce::Colours::black.interpolatedWith (lit, juce::jlimit (0.0f, 1.0f,
+    const auto body = crowdBase.interpolatedWith (lit, juce::jlimit (0.0f, 1.0f,
                                                             (0.12f * shade + 0.1f * beatEnv * shade) * lightAmount));
     g.setColour (body);
 
@@ -623,7 +653,8 @@ void VenueScene::drawPerson (juce::Graphics& g, const Person& p, float beatEnv, 
 
     g.fillEllipse (p.x - headR, hy - headR, headR * 2.0f, headR * 2.0f);
     const float bodyTop = hy + headR * 1.6f;
-    g.fillRoundedRectangle (p.x - p.size, bodyTop, p.size * 2.0f, H - bodyTop + 10.0f, p.size * 0.6f);
+    // bodies only need to reach the row in front (no need to paint down to the floor every time)
+    g.fillRoundedRectangle (p.x - p.size, bodyTop, p.size * 2.0f, juce::jmin (H - bodyTop + 10.0f, p.size * 3.4f), p.size * 0.6f);
 
     if (shade > 0.55f && lightAmount > 0.1f)
     {
@@ -632,22 +663,46 @@ void VenueScene::drawPerson (juce::Graphics& g, const Person& p, float beatEnv, 
     }
 }
 
+const juce::Image& VenueScene::phoneSprite (float size)
+{
+    const auto colour = look.light.interpolatedWith (juce::Colours::white, 0.55f);
+    if (colour != phoneSpriteColour)
+    {
+        for (auto& img : phoneSprites)
+            img = {};
+        phoneSpriteColour = colour;
+    }
+
+    const int bucket = juce::jlimit (0, numPhoneSizes - 1, juce::roundToInt (size / 3.0f));
+    auto& img = phoneSprites[(size_t) bucket];
+    if (img.isNull())
+    {
+        const float sz = (float) bucket * 3.0f + 3.0f;
+        const float w = juce::jmax (2.0f, sz * 0.42f), h = juce::jmax (3.0f, sz * 0.66f);
+        const int dim = juce::jmax (8, (int) std::ceil (h * 3.0f));
+        img = juce::Image (juce::Image::ARGB, dim, dim, true);
+        juce::Graphics g (img);
+        const float c = (float) dim * 0.5f;
+        auto r = juce::Rectangle<float> (c - w * 0.5f, c - h * 0.5f, w, h);
+        if (sz >= 9.0f)
+        {
+            juce::ColourGradient halo (colour.withAlpha (0.18f), c, c, colour.withAlpha (0.0f), c + h * 1.4f, c, true);
+            g.setGradientFill (halo);
+            g.fillEllipse (c - h * 1.4f, c - h * 1.4f, h * 2.8f, h * 2.8f);
+        }
+        g.setColour (juce::Colour (0xff0a0a0c));
+        g.fillRoundedRectangle (r.expanded (0.8f), w * 0.15f);
+        g.setGradientFill (juce::ColourGradient (colour.withAlpha (0.95f), c, r.getY(),
+                                                 colour.withMultipliedBrightness (0.5f).withAlpha (0.95f), c, r.getBottom(), false));
+        g.fillRoundedRectangle (r.reduced (w * 0.08f), w * 0.12f);
+    }
+    return img;
+}
+
 void VenueScene::drawPhone (juce::Graphics& g, const Person& p, float px, float py, float)
 {
-    const float w = juce::jmax (2.0f, p.size * 0.42f), h = juce::jmax (3.0f, p.size * 0.66f);
-    auto r = juce::Rectangle<float> (px - w * 0.5f, py - h * 0.5f, w, h);
-
-    // the screen, showing the stage
-    g.setColour (juce::Colour (0xff0a0a0c));
-    g.fillRoundedRectangle (r.expanded (0.8f), w * 0.15f);
-    const auto screen = look.light.interpolatedWith (juce::Colours::white, 0.55f);
-    g.setGradientFill (juce::ColourGradient (screen.withAlpha (0.95f), r.getCentreX(), r.getY(),
-                                             screen.withMultipliedBrightness (0.5f).withAlpha (0.95f), r.getCentreX(), r.getBottom(), false));
-    g.fillRoundedRectangle (r.reduced (w * 0.08f), w * 0.12f);
-    juce::ColourGradient halo (screen.withAlpha (0.18f), r.getCentreX(), r.getCentreY(), screen.withAlpha (0.0f),
-                               r.getCentreX() + h * 1.4f, r.getCentreY(), true);
-    g.setGradientFill (halo);
-    g.fillEllipse (r.getCentreX() - h * 1.4f, r.getCentreY() - h * 1.4f, h * 2.8f, h * 2.8f);
+    const auto& sprite = phoneSprite (p.size);
+    g.drawImageAt (sprite, juce::roundToInt (px) - sprite.getWidth() / 2, juce::roundToInt (py) - sprite.getHeight() / 2);
 
     // camera flash, pointing at the DJ
     if (look.flashes > 0.0f)
@@ -657,24 +712,26 @@ void VenueScene::drawPhone (juce::Graphics& g, const Person& p, float px, float 
         juce::Random rnd ((juce::int64) slot * 7919 + p.id * 104729);
         if (rnd.nextFloat() < look.flashes * 0.12f)
         {
+            if (flashSprite.isNull())
+            {
+                flashSprite = juce::Image (juce::Image::ARGB, 64, 64, true);
+                juce::Graphics fg (flashSprite);
+                fg.setGradientFill (juce::ColourGradient (juce::Colours::white, 32.0f, 32.0f,
+                                                          juce::Colours::white.withAlpha (0.0f), 64.0f, 32.0f, true));
+                fg.fillEllipse (0.0f, 0.0f, 64.0f, 64.0f);
+            }
             const float env = std::exp (-(slotPos - (float) slot) * 7.0f);
-            const auto c = juce::Colours::white;
-            const auto target = layout.dj.y > 0.0f ? layout.dj : layout.stage;
+            const float h = juce::jmax (3.0f, p.size * 0.66f);
+            const auto target = layout.djScale > 0.0f ? layout.dj : layout.stage;
             const auto from = juce::Point<float> (px, py);
             const auto dir = (target - from) / juce::jmax (1.0f, target.getDistanceFrom (from));
-            const auto to = from + dir * (60.0f + p.size * 8.0f);
-            g.setGradientFill (juce::ColourGradient (c.withAlpha (0.55f * env), from.x, from.y, c.withAlpha (0.0f), to.x, to.y, false));
-            juce::Path ray;
-            const juce::Point<float> perp (-dir.y, dir.x);
-            ray.startNewSubPath (from + perp * (w * 0.3f));
-            ray.lineTo (to + perp * (w * 2.5f));
-            ray.lineTo (to - perp * (w * 2.5f));
-            ray.lineTo (from - perp * (w * 0.3f));
-            ray.closeSubPath();
-            g.fillPath (ray);
+            const auto to = from + dir * (50.0f + p.size * 6.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.3f * env));
+            g.drawLine ({ from, to }, juce::jmax (1.0f, p.size * 0.25f));
             const float fr = h * (1.0f + 1.6f * env);
-            g.setGradientFill (juce::ColourGradient (c.withAlpha (0.95f * env), px, py, c.withAlpha (0.0f), px + fr, py, true));
-            g.fillEllipse (px - fr, py - fr, fr * 2.0f, fr * 2.0f);
+            g.setOpacity (0.95f * env);
+            g.drawImage (flashSprite, { px - fr, py - fr, fr * 2.0f, fr * 2.0f });
+            g.setOpacity (1.0f);
         }
     }
 }
@@ -853,7 +910,12 @@ void VenueScene::drawCheckModeExtras (juce::Graphics& g, float beatEnv)
 void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
 {
     const float vx = W * 0.5f, vy = 165.0f, fl = 320.0f, camH = 1.3f;
-    const double travel = beat * 7.5;                          // metres: 30 m (one street light) per bar
+    // metres per beat: at 150 BPM, Cruise ~ 40 mph, Fast ~ 70 mph, Flat out ~ 100 mph
+    const double metresPerBeat[] = { 7.5, 12.5, 18.0 };
+    const double mpb = metresPerBeat[juce::jlimit (0, 2, look.carSpeed)];
+    const double travel = beat * mpb;
+    const float f = frac (beat);
+    const int sMode = look.streetLights, bMode = look.buildingLights;
     auto sx = [&] (float X, float Z) { return vx + X * fl / Z; };
     auto sy = [&] (float Y, float Z) { return vy + (camH - Y) * fl / Z; };
     const float zNear = 2.5f, zFar = 420.0f;
@@ -863,9 +925,33 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
         route = ((int) std::floor (beat / 64.0)) % 2;          // both: switch every 16 bars
     const bool bridge = route == 1;
 
+    const int tod = juce::jlimit (0, 2, look.timeOfDay);
+    const bool day = tod == 0, evening = tod == 1;
+    const float nightLights = day ? 0.12f : evening ? 0.8f : 1.0f;     // how much the lamps/windows show
+
     // sky
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff04060f), 0.0f, 0.0f, juce::Colour (0xff1a1430), 0.0f, vy, false));
+    if (day)
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a86c8), 0.0f, 0.0f, juce::Colour (0xffbcd8ee), 0.0f, vy, false));
+    else if (evening)
+    {
+        juce::ColourGradient sky (juce::Colour (0xff2a1f4a), 0.0f, 0.0f, juce::Colour (0xffffb36a), 0.0f, vy, false);
+        sky.addColour (0.6, juce::Colour (0xffc05a3a));
+        g.setGradientFill (sky);
+    }
+    else
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff04060f), 0.0f, 0.0f, juce::Colour (0xff1a1430), 0.0f, vy, false));
     g.fillRect (0.0f, 0.0f, W, vy + 1.0f);
+    if (day)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffffbe8), 760.0f, 60.0f, juce::Colour (0x00fffbe8), 820.0f, 60.0f, true));
+        g.fillEllipse (700.0f, 0.0f, 120.0f, 120.0f);
+    }
+    else if (evening)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffd080), 420.0f, vy - 6.0f, juce::Colour (0x00ff9040), 500.0f, vy - 6.0f, true));
+        g.fillEllipse (340.0f, vy - 86.0f, 160.0f, 160.0f);
+    }
+    if (tod == 2)
     {
         juce::Random rnd (77);
         for (int i = 0; i < 90; ++i)
@@ -883,11 +969,11 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
         {
             const float bw = 14.0f + rnd.nextFloat() * 40.0f;
             const float bh = (bridge ? 20.0f : 8.0f) + rnd.nextFloat() * (bridge ? 70.0f : 40.0f);
-            g.setColour (juce::Colour (0xff0b0b14));
+            g.setColour (day ? juce::Colour (0xff7d8ea3) : evening ? juce::Colour (0xff3a2a3c) : juce::Colour (0xff0b0b14));
             g.fillRect (x, vy - bh, bw, bh + 1.0f);
             for (float wy = vy - bh + 4.0f; wy < vy - 2.0f; wy += 5.0f)
                 for (float wx = x + 3.0f; wx < x + bw - 3.0f; wx += 5.0f)
-                    if (rnd.nextFloat() < 0.3f)
+                    if (rnd.nextFloat() < 0.3f * (day ? 0.0f : evening ? 0.5f : 1.0f))
                     {
                         g.setColour (juce::Colour (rnd.nextFloat() < 0.8f ? 0xffffd28a : 0xff9fd8ff).withAlpha (0.7f));
                         g.fillRect (wx, wy, 1.6f, 1.8f);
@@ -899,7 +985,12 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
     // ground: water (bridge) or pavement (city)
     if (bridge)
     {
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff0c1020), 0.0f, vy, juce::Colour (0xff02040a), 0.0f, H, false));
+        if (day)
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff6f9cc4), 0.0f, vy, juce::Colour (0xff2c5578), 0.0f, H, false));
+        else if (evening)
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb0685a), 0.0f, vy, juce::Colour (0xff1c1830), 0.0f, H, false));
+        else
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff0c1020), 0.0f, vy, juce::Colour (0xff02040a), 0.0f, H, false));
         g.fillRect (0.0f, vy, W, H - vy);
         // shimmering reflections of the skyline
         juce::Random rnd (5);
@@ -908,13 +999,13 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
             const float x = rnd.nextFloat() * W;
             const float len = 10.0f + rnd.nextFloat() * 50.0f;
             const float a = 0.12f + 0.25f * (0.5f + 0.5f * std::sin (clock * (1.5f + rnd.nextFloat() * 2.0f) + (float) i));
-            g.setColour (juce::Colour (rnd.nextFloat() < 0.8f ? 0xffffc070 : 0xff80c8ff).withAlpha (a));
+            g.setColour ((day ? juce::Colours::white : juce::Colour (rnd.nextFloat() < 0.8f ? 0xffffc070 : 0xff80c8ff)).withAlpha (a));
             g.fillRect (x, vy + 3.0f + rnd.nextFloat() * 12.0f, 1.5f, len);
         }
     }
     else
     {
-        g.setColour (juce::Colour (0xff0d0d10));
+        g.setColour (day ? juce::Colour (0xff6a6d73) : evening ? juce::Colour (0xff2b2628) : juce::Colour (0xff0d0d10));
         g.fillRect (0.0f, vy, W, H - vy);
     }
 
@@ -927,7 +1018,10 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
         road.lineTo (sx (roadR, zFar), sy (0, zFar));
         road.lineTo (sx (roadR, zNear), sy (0, zNear));
         road.closeSubPath();
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff17171b), 0.0f, vy, juce::Colour (0xff0a0a0c), 0.0f, H, false));
+        if (day)
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff5a5c62), 0.0f, vy, juce::Colour (0xff3a3b40), 0.0f, H, false));
+        else
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff17171b), 0.0f, vy, juce::Colour (0xff0a0a0c), 0.0f, H, false));
         g.fillPath (road);
         g.setColour (juce::Colours::white.withAlpha (0.55f));
         for (float X : { roadL + 0.3f, roadR - 0.3f })
@@ -1018,19 +1112,59 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
                 facade.lineTo (sx (X, z2), sy (h, z2));
                 facade.lineTo (sx (X, z2), sy (0, z2));
                 facade.closeSubPath();
-                g.setColour (juce::Colour (0xff101016).interpolatedWith (juce::Colour (0xff1a1a24), rnd.nextFloat()));
+                const float shadeRnd = rnd.nextFloat();
+                if (day)
+                    g.setColour (juce::Colour (0xff7a7f88).interpolatedWith (juce::Colour (0xffa4a9b2), shadeRnd));
+                else if (evening)
+                    g.setColour (juce::Colour (0xff2a2630).interpolatedWith (juce::Colour (0xff3a3240), shadeRnd));
+                else
+                    g.setColour (juce::Colour (0xff101016).interpolatedWith (juce::Colour (0xff1a1a24), shadeRnd));
                 g.fillPath (facade);
                 if (za > 140.0f)
                     continue;
-                for (float wy = 3.0f; wy < h - 2.0f; wy += 3.5f)
+                int floorIdx = 0;
+                for (float wy = 3.0f; wy < h - 2.0f; wy += 3.5f, ++floorIdx)
                     for (float wz = z1 + 1.5f; wz < z2 - 1.0f; wz += 3.0f)
                     {
-                        const bool lit = rnd.nextFloat() < 0.38f;
+                        const float roll = rnd.nextFloat();
+                        const float tint = rnd.nextFloat(), tint2 = rnd.nextFloat();
+                        bool lit = roll < 0.38f * (day ? 1.0f : evening ? 0.55f : 1.0f);
+                        float a = 0.75f;
+                        if (day && bMode == 0)
+                        {
+                            // daytime: glass that reflects the sky instead of lit rooms
+                            const float xa = sx (X, wz - 0.6f), xb = sx (X, wz + 0.6f);
+                            if (wz > zNear + 0.5f)
+                            {
+                                g.setColour (juce::Colour (0xff9fc4e0).withAlpha (0.45f));
+                                g.fillRect (juce::jmin (xa, xb), sy (wy + 1.6f, wz), std::abs (xb - xa), juce::jmax (1.0f, 1.6f * fl / wz));
+                            }
+                            continue;
+                        }
+                        juce::Colour c (tint < 0.75f ? 0xffffc67a : (tint2 < 0.5f ? 0xffaee0ff : 0xffff7ad0));
+                        switch (bMode)
+                        {
+                            case 1: a *= 0.35f + 0.65f * beatEnv; break;                                    // pulse
+                            case 2:                                                                         // wave up the building
+                            {
+                                const int floorsUp = (int) std::floor (beat * 4.0) % 12;
+                                lit = roll < 0.6f && (floorIdx % 12) == floorsUp;
+                                if (! lit && roll < 0.2f) { lit = true; a = 0.25f; }
+                                break;
+                            }
+                            case 3:                                                                         // flicker
+                            {
+                                juce::Random fl ((juce::int64) std::floor (beat * 2.0) * 977 + j * 131 + floorIdx * 17 + (int) wz);
+                                lit = fl.nextFloat() < 0.38f;
+                                break;
+                            }
+                            case 4: if (lit) { c = look.light.interpolatedWith (c, 0.25f); a *= 0.45f + 0.55f * beatEnv; } break;
+                            default: break;
+                        }
                         if (! lit || wz < zNear + 0.5f)
                             continue;
-                        const juce::Colour c (rnd.nextFloat() < 0.75f ? 0xffffc67a : (rnd.nextFloat() < 0.5f ? 0xffaee0ff : 0xffff7ad0));
                         const float xa = sx (X, wz - 0.6f), xb = sx (X, wz + 0.6f);
-                        g.setColour (c.withAlpha (0.75f));
+                        g.setColour (c.withAlpha (a));
                         g.fillRect (juce::jmin (xa, xb), sy (wy + 1.6f, wz), std::abs (xb - xa), juce::jmax (1.0f, 1.6f * fl / wz));
                     }
                 if (rnd.nextFloat() < 0.3f && z1 > zNear)
@@ -1038,7 +1172,7 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
                     // neon sign at street level, pulsing with the beat
                     const juce::Colour neon (rnd.nextBool() ? 0xffff3fa4 : 0xff3fd8ff);
                     const float zc = z1 + 5.0f, xa = sx (X, zc), xb = sx (X, zc + 4.0f);
-                    g.setColour (neon.withAlpha (0.55f + 0.45f * beatEnv));
+                    g.setColour (neon.withAlpha ((0.55f + 0.45f * beatEnv) * (day ? 0.4f : 1.0f)));
                     g.fillRect (juce::jmin (xa, xb), sy (4.5f, zc), std::abs (xb - xa), juce::jmax (1.5f, 1.0f * fl / zc));
                 }
             }
@@ -1047,38 +1181,66 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
 
     // street lights: one per bar on each side, each casting a pool of light
     {
-        const float spacing = 30.0f;
+        const float spacing = (float) (mpb * 2.0);                 // one street light every 2 beats
         const float poleH = bridge ? 6.0f : 8.0f;
-        const juce::Colour lamp = bridge ? juce::Colour (0xffe8f2ff) : juce::Colour (0xffffb35a);
-        for (int k = 14; k >= 0; --k)
+        const juce::Colour baseLamp = bridge ? juce::Colour (0xffe8f2ff) : juce::Colour (0xffffb35a);
+        const int firstLamp = (int) std::floor (travel / spacing);
+        for (int k = (int) (400.0f / spacing) + 1; k >= 0; --k)
         {
             for (int side = 0; side < 2; ++side)
             {
                 const float X = side == 0 ? (bridge ? -6.0f : -7.0f) : (bridge ? 10.0f : 11.0f);
-                const float z = spacing * (float) k + (side == 0 ? 0.0f : spacing * 0.5f) - (float) std::fmod (travel, (double) spacing);
+                const int lampIdx = firstLamp + k;
+                const float z = spacing * (float) lampIdx + (side == 0 ? 0.0f : spacing * 0.5f) - (float) travel;
                 if (z < zNear || z > 400.0f)
                     continue;
+                float level = 1.0f;
+                juce::Colour lamp = baseLamp;
+                switch (sMode)
+                {
+                    case 1: level = 0.3f + 0.7f * beatEnv; break;                                                  // pulse
+                    case 2: level = ((lampIdx + (int) std::floor (beat * 2.0)) % 4 == 0) ? 1.0f : 0.12f; break;   // chase
+                    case 3: level = 0.08f + 0.92f * std::exp (-f * 14.0f) * energy; lamp = juce::Colours::white; break; // strobe
+                    case 4: lamp = look.light; level = 0.4f + 0.6f * beatEnv; break;                              // colour
+                    default: break;
+                }
+                if (sMode == 0 || sMode == 1)
+                    level *= nightLights;          // ordinary street lights are off in the day
                 const float armX = X + (side == 0 ? 1.6f : -1.6f);
                 g.setColour (juce::Colour (0xff22242c));
                 g.drawLine (sx (X, z), sy (0, z), sx (X, z), sy (poleH, z), juce::jmax (0.8f, 0.25f * fl / z));
                 g.drawLine (sx (X, z), sy (poleH, z), sx (armX, z), sy (poleH, z), juce::jmax (0.6f, 0.15f * fl / z));
                 const float r = juce::jlimit (1.5f, 9.0f, 1.4f * fl / z);
                 const auto c = juce::Point<float> (sx (armX, z), sy (poleH - 0.2f, z));
-                g.setGradientFill (juce::ColourGradient (lamp.withAlpha (0.9f), c.x, c.y, lamp.withAlpha (0.0f), c.x + r * 3.0f, c.y, true));
+                g.setGradientFill (juce::ColourGradient (lamp.withAlpha (0.9f * level), c.x, c.y, lamp.withAlpha (0.0f), c.x + r * 3.0f, c.y, true));
                 g.fillEllipse (c.x - r * 3.0f, c.y - r * 3.0f, r * 6.0f, r * 6.0f);
                 // light pool on the road
                 const float px = sx (armX, z), py = sy (0, z);
                 const float pw = juce::jmin (160.0f, 5.0f * fl / z), ph = juce::jmin (40.0f, 1.2f * fl / z);
-                g.setGradientFill (juce::ColourGradient (lamp.withAlpha (0.16f), px, py, lamp.withAlpha (0.0f), px + pw, py, true));
+                g.setGradientFill (juce::ColourGradient (lamp.withAlpha (0.16f * level), px, py, lamp.withAlpha (0.0f), px + pw, py, true));
                 g.fillEllipse (px - pw, py - ph, pw * 2.0f, ph * 2.0f);
             }
+        }
+    }
+
+    // speed streaks when going flat out
+    if (look.carSpeed == 2 && energy > 0.5f)
+    {
+        juce::Random rnd ((juce::int64) std::floor (clock * 20.0f));
+        for (int i = 0; i < 14; ++i)
+        {
+            const float ang = rnd.nextFloat() * juce::MathConstants<float>::twoPi;
+            const float r0 = 180.0f + rnd.nextFloat() * 120.0f, r1 = r0 + 60.0f + rnd.nextFloat() * 120.0f;
+            g.setColour (juce::Colours::white.withAlpha (0.05f + 0.05f * rnd.nextFloat()));
+            g.drawLine (vx + std::cos (ang) * r0, vy + std::sin (ang) * r0 * 0.6f,
+                        vx + std::cos (ang) * r1, vy + std::sin (ang) * r1 * 0.6f, 1.2f);
         }
     }
 
     // oncoming traffic (on the right: we're driving on the left)
     for (int m = 0; m < 3; ++m)
     {
-        double zc = std::fmod ((double) m * 140.0 + 300.0 - travel * 2.2, 420.0);
+        double zc = std::fmod ((double) m * 140.0 + 300.0 - travel * 1.8, 420.0);
         if (zc < 0.0) zc += 420.0;
         const float z = (float) zc + zNear;
         if (z > 300.0f)
@@ -1087,7 +1249,7 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
         {
             const auto c = juce::Point<float> (sx (4.6f + dx, z), sy (0.7f, z));
             const float r = juce::jlimit (1.5f, 7.0f, 0.9f * fl / z);
-            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.95f), c.x, c.y,
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (day ? 0.4f : 0.95f), c.x, c.y,
                                                      juce::Colour (0xffcfe4ff).withAlpha (0.0f), c.x + r * 4.0f, c.y, true));
             g.fillEllipse (c.x - r * 4.0f, c.y - r * 4.0f, r * 8.0f, r * 8.0f);
         }
@@ -1109,7 +1271,7 @@ void VenueScene::drawCarDrive (juce::Graphics& g, float beatEnv)
     }
 
     // inside the car: roof, pillars, dashboard, steering wheel, head unit
-    g.setColour (juce::Colour (0xff060608));
+    g.setColour (day ? juce::Colour (0xff1c1c21) : juce::Colour (0xff060608));
     g.fillRect (0.0f, 0.0f, W, 34.0f);
     {
         juce::Path pillars;
@@ -1151,8 +1313,66 @@ void VenueScene::moveMarkerTo (juce::Point<float> p)
     repaint();
 }
 
+void VenueScene::drawTimeIcons (juce::Graphics& g)
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto r = timeIcon (i);
+        const bool on = look.timeOfDay == i;
+        g.setColour (juce::Colours::black.withAlpha (on ? 0.7f : 0.45f));
+        g.fillEllipse (r);
+        g.setColour (on ? juce::Colours::white : juce::Colours::white.withAlpha (0.25f));
+        g.drawEllipse (r.reduced (0.5f), on ? 1.6f : 1.0f);
+        const auto c = r.getCentre();
+        const float a = on ? 1.0f : 0.55f;
+        if (i == 0)          // sun
+        {
+            g.setColour (juce::Colour (0xffffd84a).withAlpha (a));
+            g.fillEllipse (c.x - 4.5f, c.y - 4.5f, 9.0f, 9.0f);
+            for (int k = 0; k < 8; ++k)
+            {
+                const float ang = (float) k * pi / 4.0f;
+                g.drawLine (c.x + std::cos (ang) * 6.5f, c.y + std::sin (ang) * 6.5f,
+                            c.x + std::cos (ang) * 9.5f, c.y + std::sin (ang) * 9.5f, 1.4f);
+            }
+        }
+        else if (i == 1)     // sunset: half sun on the horizon
+        {
+            g.saveState();
+            g.reduceClipRegion (juce::Rectangle<float> (r.getX(), r.getY(), r.getWidth(), c.y + 2.0f - r.getY()).toNearestInt());
+            g.setColour (juce::Colour (0xffff8a3a).withAlpha (a));
+            g.fillEllipse (c.x - 7.0f, c.y - 5.0f, 14.0f, 14.0f);
+            g.restoreState();
+            g.setColour (juce::Colour (0xffffc080).withAlpha (a));
+            g.drawLine (c.x - 9.0f, c.y + 2.5f, c.x + 9.0f, c.y + 2.5f, 1.4f);
+            g.drawLine (c.x - 5.0f, c.y + 5.5f, c.x + 5.0f, c.y + 5.5f, 1.0f);
+        }
+        else                 // moon
+        {
+            juce::Path moon;
+            moon.addEllipse (c.x - 6.5f, c.y - 6.5f, 13.0f, 13.0f);
+            juce::Path bite;
+            bite.addEllipse (c.x - 2.5f, c.y - 9.0f, 13.0f, 13.0f);
+            moon.setUsingNonZeroWinding (false);
+            moon.addPath (bite);
+            g.setColour (juce::Colour (0xffe8eeff).withAlpha (a));
+            g.saveState();
+            g.reduceClipRegion (moon);
+            g.fillEllipse (c.x - 6.5f, c.y - 6.5f, 13.0f, 13.0f);
+            g.restoreState();
+        }
+    }
+}
+
 void VenueScene::mouseDown (const juce::MouseEvent& e)
 {
+    if (venue >= 0 && showsTimeOfDay())
+        for (int i = 0; i < 3; ++i)
+            if (timeIcon (i).expanded (3.0f).contains (e.position))
+            {
+                if (onTimeOfDay) onTimeOfDay (i);
+                return;
+            }
     if (venue < 0 || venues[venue].checkMode || e.position.y < layout.crowdTop - 10.0f)
         return;
     dragging = true;
@@ -1219,7 +1439,7 @@ void VenueScene::drawOverlay (juce::Graphics& g)
 
     // fade the venue name if the marker is sitting on it
     float titleAlpha = 1.0f;
-    if (! v.checkMode)
+    if (! v.checkMode && (dragging || ! look.atPreset))
     {
         const auto m = markerPoint();
         const float titleW = juce::GlyphArrangement::getStringWidth (font (38.0f, true), v.name);
@@ -1233,6 +1453,9 @@ void VenueScene::drawOverlay (juce::Graphics& g)
     g.setFont (font (14.0f));
     g.drawText (v.blurb, 24, h - 46, 760, 20, juce::Justification::left);
 
+    if (showsTimeOfDay())
+        drawTimeIcons (g);
+
     if (look.studio)
     {
         auto badge = juce::Rectangle<float> ((float) w / 2.0f - 150.0f, 20.0f, 300.0f, 34.0f);
@@ -1243,7 +1466,7 @@ void VenueScene::drawOverlay (juce::Graphics& g)
         g.drawText ("LISTENING TO: YOUR STUDIO MIX", badge, juce::Justification::centred);
     }
 
-    if (! v.checkMode)
+    if (! v.checkMode && (dragging || ! look.atPreset))
     {
         const auto m = markerPoint();
         const float scale = 0.8f + 0.35f * look.distance;      // nearer the viewer = bigger

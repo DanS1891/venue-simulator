@@ -46,6 +46,15 @@ public:
     bool loadCrowdFile (const juce::File& file);
     void clearCrowdFile();
     juce::String getCrowdFileName() const;
+    bool isUsingDefaultCrowd() const { return hasRecording.load() && recordingFile == defaultCrowdFile(); }
+
+    // Your default crowd: put an audio file here and it's used automatically
+    // (Documents > Venue Simulator > Default Crowd.wav). It stays on your PC.
+    static juce::File defaultCrowdFile()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                   .getChildFile ("Venue Simulator").getChildFile ("Default Crowd.wav");
+    }
 
     // Loads the room sound for the current venue/position/crowd if anything changed.
     void refreshImpulse (bool force = false);

@@ -95,6 +95,9 @@ VenueSimProcessor::VenueSimProcessor()
         }
     }
 
+    if (defaultCrowdFile().existsAsFile())
+        loadCrowdFile (defaultCrowdFile());
+
     refreshImpulse (true);
     startTimerHz (10);
 }
@@ -161,6 +164,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout VenueSimProcessor::createLay
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "poleLights", 1 }, "Pillar Lights", poleNames, 3));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "carRoute", 1 }, "Car Route",
                     StringArray { "City", "Bridge", "Both" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "timeOfDay", 1 }, "Time Of Day",
+                    StringArray { "Day", "Evening", "Night" }, 2));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "carSpeed", 1 }, "Car Speed",
+                    StringArray { "Cruise", "Fast", "Flat out" }, 2));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "streetLights", 1 }, "Street Lights",
+                    StringArray { "Steady", "Pulse", "Chase", "Strobe", "Colour" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "buildingLights", 1 }, "Building Lights",
+                    StringArray { "Normal", "Pulse", "Wave", "Flicker", "Colour" }, 0));
     return layout;
 }
 
@@ -651,7 +662,7 @@ void VenueSimProcessor::clearCrowdFile()
         std::swap (recording, old);
     }
     recordingFile = juce::File();
-    apvts.state.setProperty ("crowdFile", juce::String(), nullptr);
+    apvts.state.setProperty ("crowdFile", "builtin", nullptr);   // remembered: don't auto-load the default again
 }
 
 juce::String VenueSimProcessor::getCrowdFileName() const
@@ -672,8 +683,12 @@ void VenueSimProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             const juce::String path = apvts.state.getProperty ("crowdFile").toString();
-            if (path.isNotEmpty() && juce::File (path).existsAsFile())
+            if (path == "builtin")
+                clearCrowdFile();
+            else if (path.isNotEmpty() && juce::File (path).existsAsFile())
                 loadCrowdFile (juce::File (path));
+            else if (defaultCrowdFile().existsAsFile())
+                loadCrowdFile (defaultCrowdFile());
             else
                 clearCrowdFile();
         }

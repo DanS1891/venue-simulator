@@ -227,6 +227,7 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
         if (auto* prm = proc.apvts.getParameter ("distance")) prm->setValueNotifyingHost (prm->convertTo0to1 (d));
         if (auto* prm = proc.apvts.getParameter ("side"))     prm->setValueNotifyingHost (prm->convertTo0to1 (s));
     };
+    scene.onTimeOfDay = [this] (int i) { setChoice ("timeOfDay", i); };
     scene.onDragEnd = [this]
     {
         for (auto* id : { "distance", "side" })
@@ -317,7 +318,9 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
     addAndMakeVisible (poleBox);
 
     loadCrowd.setTooltip ("Use your own crowd recording (WAV, MP3, FLAC or AIFF). It loops automatically, "
-                          "plays into the room, and is remembered with your project.");
+                          "plays into the room, and is remembered with your project.\n"
+                          "Tip: save a file as Documents > Venue Simulator > Default Crowd.wav and every new "
+                          "Venue Simulator uses it automatically.");
     loadCrowd.onClick = [this]
     {
         chooser = std::make_unique<juce::FileChooser> ("Choose a crowd recording", juce::File(),
@@ -399,6 +402,23 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
     routeAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "carRoute", routeBox);
     addChildComponent (routeBox);
 
+    auto setupCarBox = [this] (juce::ComboBox& box, const char* id, const juce::StringArray& items, const juce::String& tip,
+                               std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& att)
+    {
+        box.addItemList (items, 1);
+        box.setTooltip (tip);
+        att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, id, box);
+        addChildComponent (box);
+    };
+    setupCarBox (speedBox, "carSpeed", { "Cruise", "Fast", "Flat out" },
+                 "Speed of the drive. It follows your tempo: at 150 BPM, Cruise is about 40 mph, Fast about 70 and Flat out about 100 mph", speedAttach);
+    setupCarBox (streetBox, "streetLights", { "Steady", "Pulse", "Chase", "Strobe", "Colour" },
+                 "Street lights: Steady, Pulse on the beat, Chase down the street, Strobe on the beat, or the light Colour you pick below",
+                 streetAttach);
+    setupCarBox (buildingBox, "buildingLights", { "Normal", "Pulse", "Wave", "Flicker", "Colour" },
+                 "Building lights: Normal, Pulse on the beat, a Wave climbing the floors, random Flicker, or the light Colour you pick below",
+                 buildingAttach);
+
     // ---- animation quality (saved with the project, not automatable)
     animBox.addItemList ({ "Smooth (30 fps)", "Eco (15 fps)", "Off (still picture)" }, 1);
     animBox.setTooltip ("Animation: how smoothly the picture moves. Eco halves the drawing work; Off shows a still picture. "
@@ -420,7 +440,39 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
     animMode = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("animMode", 0));
     animBox.setSelectedItemIndex (animMode, juce::dontSendNotification);
 
-    setSize (VenueScene::sceneWidth, sceneH + panelH);
+    // ---- window size
+    sizeBox.addItemList ({ "75%", "100%", "125%", "150%" }, 1);
+    sizeBox.setTooltip ("Window size. You can also drag the bottom-right corner");
+    sizeBox.onChange = [this]
+    {
+        const float scales[] = { 0.75f, 1.0f, 1.25f, 1.5f };
+        const float sc = scales[juce::jlimit (0, 3, sizeBox.getSelectedItemIndex())];
+        setSize (juce::roundToInt (baseW * sc), juce::roundToInt (baseH * sc));
+    };
+    addAndMakeVisible (sizeBox);
+
+    // Move every control into the scaled panel (the tooltip window stays on the editor)
+    for (auto* child : juce::Array<juce::Component*> (getChildren()))
+    {
+        if (child == &tooltips)
+            continue;
+        const bool visible = child->isVisible();
+        removeChildComponent (child);
+        content.addChildComponent (child);
+        child->setVisible (visible);
+    }
+    content.painter = [this] (juce::Graphics& g) { paintPanel (g); };
+    addAndMakeVisible (content);
+    content.setBounds (0, 0, baseW, baseH);
+    layoutContent();
+
+    const float savedScale = juce::jlimit (0.6f, 1.8f, (float) (double) proc.apvts.state.getProperty ("uiScale", 1.0));
+    setResizable (true, true);
+    setResizeLimits (juce::roundToInt (baseW * 0.6f), juce::roundToInt (baseH * 0.6f),
+                     juce::roundToInt (baseW * 1.8f), juce::roundToInt (baseH * 1.8f));
+    getConstrainer()->setFixedAspectRatio ((double) baseW / (double) baseH);
+    setSize (juce::roundToInt (baseW * savedScale), juce::roundToInt (baseH * savedScale));
+    constructed = true;
     lastFrameMs = juce::Time::getMillisecondCounterHiRes();
     syncFromParameters();
     setAnimMode (animMode);
@@ -490,7 +542,7 @@ void VenueSimEditor::syncFromParameters()
     {
         shownVenue = v;
         scene.setVenue (v);
-        repaint();
+        content.repaint();
     }
 
     lnf.accent = juce::Colour (venues[v].accent);
@@ -525,6 +577,11 @@ void VenueSimEditor::syncFromParameters()
                                                                  &crowdValue, &darknessValue })
             c->setVisible (! check);
         routeBox.setVisible (car);
+        speedBox.setVisible (car);
+        streetBox.setVisible (car);
+        buildingBox.setVisible (car);
+        swatches.setVisible (! check || car);
+        swatches.setTopLeftPosition (22, sceneH + (car ? 282 : 170));
         for (auto* b : positionButtons)
             b->setVisible (! check);
         poleBox.setVisible (poles);
@@ -534,7 +591,9 @@ void VenueSimEditor::syncFromParameters()
     studioListen.setToggleState (studio, juce::dontSendNotification);
 
     const auto name = proc.getCrowdFileName();
-    const auto labelText = name.isEmpty() ? juce::String ("Built-in crowd") : "Your recording: " + name;
+    const auto labelText = name.isEmpty() ? juce::String ("Built-in crowd")
+                         : proc.isUsingDefaultCrowd() ? juce::String ("Default crowd (Documents > Venue Simulator)")
+                                                      : "Your recording: " + name;
     if (crowdFileLabel.getText() != labelText && crowdFileLabel.getText() != "Couldn't read that file")
         crowdFileLabel.setText (labelText, juce::dontSendNotification);
     builtInCrowd.setToggleState (name.isEmpty(), juce::dontSendNotification);
@@ -612,6 +671,14 @@ void VenueSimEditor::renderFrameForTest (double beat, bool playing)
     look.flashes = proc.apvts.getRawParameterValue ("flashes")->load();
     look.poles = (int) proc.apvts.getRawParameterValue ("poleLights")->load();
     look.carRoute = (int) proc.apvts.getRawParameterValue ("carRoute")->load();
+    look.timeOfDay = (int) proc.apvts.getRawParameterValue ("timeOfDay")->load();
+    look.carSpeed = (int) proc.apvts.getRawParameterValue ("carSpeed")->load();
+    look.streetLights = (int) proc.apvts.getRawParameterValue ("streetLights")->load();
+    look.buildingLights = (int) proc.apvts.getRawParameterValue ("buildingLights")->load();
+    look.atPreset = false;
+    for (float pd : presetDistances)
+        if (std::abs (look.distance - pd) < 0.01f && std::abs (look.side) < 0.01f)
+            look.atPreset = true;
     scene.setLook (look);
     scene.setTempo (beat, proc.hostBpm.load(), playing, playing ? 1.0f : 0.2f, 0.6f);
 
@@ -626,9 +693,14 @@ void VenueSimEditor::renderFrameForTest (double beat, bool playing)
 void VenueSimEditor::paint (juce::Graphics& g)
 {
     g.fillAll (panel);
+}
+
+void VenueSimEditor::paintPanel (juce::Graphics& g)
+{
+    g.fillAll (panel);
     const auto accent = juce::Colour (venues[juce::jmax (0, shownVenue)].accent);
     g.setColour (accent);
-    g.fillRect (0, sceneH, getWidth(), 2);
+    g.fillRect (0, sceneH, baseW, 2);
 
     g.setColour (textDim);
     g.setFont (font (11.0f, true));
@@ -650,10 +722,11 @@ void VenueSimEditor::paint (juce::Graphics& g)
         if (polesShown)
             g.drawText ("PILLAR LIGHTS", 706, sceneH + 208, 120, 14, juce::Justification::left);
         g.drawText ("ANIMATION", 486, sceneH + 264, 120, 14, juce::Justification::left);
+        g.drawText ("SIZE", 646, sceneH + 264, 80, 14, juce::Justification::left);
 
         g.setFont (font (10.5f));
         g.setColour (textDim.withAlpha (0.6f));
-        g.drawText ("or drag YOU ARE HERE in the picture", 180, sceneH + 88, 260, 14, juce::Justification::left);
+        g.drawText ("or click / drag in the crowd to stand anywhere", 180, sceneH + 88, 280, 14, juce::Justification::left);
     }
     else
     {
@@ -664,17 +737,39 @@ void VenueSimEditor::paint (juce::Graphics& g)
         g.setColour (textDim);
         g.setFont (font (11.0f, true));
         g.drawText ("ANIMATION", 486, sceneH + 264, 120, 14, juce::Justification::left);
+        g.drawText ("SIZE", 646, sceneH + 264, 80, 14, juce::Justification::left);
         if (carShown)
+        {
             g.drawText ("CAR ROUTE", 22, sceneH + 152, 120, 14, juce::Justification::left);
+            g.drawText ("SPEED", 170, sceneH + 152, 120, 14, juce::Justification::left);
+            g.drawText ("STREET LIGHTS", 22, sceneH + 208, 140, 14, juce::Justification::left);
+            g.drawText ("BUILDING LIGHTS", 170, sceneH + 208, 140, 14, juce::Justification::left);
+            g.drawText ("LIGHT COLOUR (for Colour modes)", 22, sceneH + 264, 260, 14, juce::Justification::left);
+        }
     }
 
     g.setFont (font (11.5f));
     g.setColour (textDim.withAlpha (0.7f));
     g.drawText ("Put it last on the master. Flick VENUE / STUDIO to compare. Switch it off before you export. Hover for help.",
-                22, getHeight() - 24, 700, 16, juce::Justification::left);
+                22, baseH - 24, 700, 16, juce::Justification::left);
 }
 
 void VenueSimEditor::resized()
+{
+    // scale the whole design-size panel to fit the window
+    const float sc = (float) getWidth() / (float) baseW;
+    content.setTransform (juce::AffineTransform::scale (sc));
+    if (constructed)
+        proc.apvts.state.setProperty ("uiScale", sc, nullptr);
+    const float scales[] = { 0.75f, 1.0f, 1.25f, 1.5f };
+    int nearest = -1;
+    for (int i = 0; i < 4; ++i)
+        if (std::abs (scales[i] - sc) < 0.02f) nearest = i;
+    if (nearest >= 0) sizeBox.setSelectedItemIndex (nearest, juce::dontSendNotification);
+    else sizeBox.setText (juce::String (juce::roundToInt (sc * 100.0f)) + "%", juce::dontSendNotification);
+}
+
+void VenueSimEditor::layoutContent()
 {
     scene.setBounds (0, 0, VenueScene::sceneWidth, sceneH);
 
@@ -709,8 +804,12 @@ void VenueSimEditor::resized()
     loadCrowd.setButtonText ("LOAD...");
 
     animBox.setBounds (486, sceneH + 282, 150, 26);
-    cpuLabel.setBounds (760, getHeight() - 28, 258, 20);
+    cpuLabel.setBounds (760, baseH - 28, 258, 20);
+    sizeBox.setBounds (646, sceneH + 282, 90, 26);
     routeBox.setBounds (m, sceneH + 170, 140, 26);
+    speedBox.setBounds (170, sceneH + 170, 140, 26);
+    streetBox.setBounds (m, sceneH + 226, 140, 26);
+    buildingBox.setBounds (170, sceneH + 226, 140, 26);
 
     phones.setBounds (482, sceneH + 226, 104, 26);
     flashes.setBounds (592, sceneH + 226, 104, 26);

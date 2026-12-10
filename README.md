@@ -1,4 +1,4 @@
-# Venue Simulator (v0.5)
+# Venue Simulator (v0.6)
 
 A VST3 plugin for Ableton. Pick a venue, see it, and hear your track as if it's
 playing there: through a big PA, in that room, from where you're standing. The
@@ -25,6 +25,10 @@ when you stop Ableton.
 | **Strobe** | Off, White, Colour, Colour burst (visual only) |
 | **Darkness** | Turns the house lights, stage glow, screens and DJ down, all the way to pitch black (the light show stays) |
 | **Animation** | Smooth (30 fps), Eco (15 fps) or Off. The sound is the same in every setting |
+| **Size** | 75% to 150%, or drag the bottom-right corner |
+| **Day / Evening / Night** | Sun, sunset and moon icons (top right) on the Car and Festival scenes |
+| **Car** | Route (City / Bridge / Both), Speed (Flat out = ~100 mph at 150 BPM), Street lights and Building lights modes (Pulse, Chase, Strobe, Wave, Flicker, Colour) |
+| **CPU** | Bottom right: audio % and display % |
 | **Phones** | How many people are filming the DJ |
 | **Flashes** | How often their camera flashes fire at the stage |
 | **Pillar lights** | Warehouse and Depot: lights where the pillars meet the roof. All together, Run, Run & back, Flash, Alternate, Random |
@@ -72,6 +76,8 @@ room, so your kick stays centred.
 - `Tools/make_irs.py`, `Tools/make_check_irs.py` and `Tools/draw_venues.py` made them.
 
 Your own crowd recordings are never stored in this repository: the plugin
-remembers where the file is on your computer.
+remembers where the file is on your computer. Save one as
+`Documents\Venue Simulator\Default Crowd.wav` and it's used automatically
+(click BUILT-IN to switch back).
 
 Upload any changed files to GitHub and it rebuilds automatically.
