@@ -11,6 +11,8 @@ namespace
     {
         return juce::Font (juce::FontOptions (size, bold ? juce::Font::bold : juce::Font::plain));
     }
+
+    constexpr int panelH = 340;
 }
 
 //==============================================================================
@@ -19,17 +21,26 @@ VenueLookAndFeel::VenueLookAndFeel()
     setColour (juce::Slider::textBoxTextColourId, juce::Colours::white.withAlpha (0.85f));
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    setColour (juce::Slider::backgroundColourId, outline);
     setColour (juce::Label::textColourId, textDim);
     setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
     setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
     setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
-    setColour (juce::TooltipWindow::backgroundColourId, control);
+    setColour (juce::TooltipWindow::backgroundColourId, juce::Colour (0xff26262c));
     setColour (juce::TooltipWindow::textColourId, juce::Colours::white);
     setColour (juce::TooltipWindow::outlineColourId, outline);
+    setColour (juce::ComboBox::backgroundColourId, control);
+    setColour (juce::ComboBox::outlineColourId, outline);
+    setColour (juce::ComboBox::textColourId, juce::Colours::white);
+    setColour (juce::ComboBox::arrowColourId, textDim);
+    setColour (juce::PopupMenu::backgroundColourId, control);
+    setColour (juce::PopupMenu::textColourId, juce::Colours::white);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, outline);
+    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
 }
 
 void VenueLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
-                                         float startAngle, float endAngle, juce::Slider&)
+                                         float startAngle, float endAngle, juce::Slider& s)
 {
     auto bounds = juce::Rectangle<int> (x, y, w, h).toFloat().reduced (5.0f);
     const float size = juce::jmin (bounds.getWidth(), bounds.getHeight());
@@ -37,22 +48,23 @@ void VenueLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w,
     const auto c = r.getCentre();
     const float radius = size * 0.5f;
     const float angle = startAngle + pos * (endAngle - startAngle);
+    const float alpha = s.isEnabled() ? 1.0f : 0.35f;
 
-    g.setColour (control);
+    g.setColour (control.withAlpha (alpha));
     g.fillEllipse (r.reduced (5.0f));
 
     juce::Path track, value;
     track.addCentredArc (c.x, c.y, radius - 2.0f, radius - 2.0f, 0.0f, startAngle, endAngle, true);
     value.addCentredArc (c.x, c.y, radius - 2.0f, radius - 2.0f, 0.0f, startAngle, angle, true);
     const juce::PathStrokeType stroke (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-    g.setColour (outline);
+    g.setColour (outline.withAlpha (alpha));
     g.strokePath (track, stroke);
-    g.setColour (accent);
+    g.setColour (accent.withAlpha (alpha));
     g.strokePath (value, stroke);
 
     juce::Path pointer;
     pointer.addRoundedRectangle (-1.5f, -(radius - 8.0f), 3.0f, radius * 0.45f, 1.5f);
-    g.setColour (juce::Colours::white);
+    g.setColour (juce::Colours::white.withAlpha (alpha));
     g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
 }
 
@@ -84,11 +96,11 @@ void VenueLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b,
 
 void VenueLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
-    g.setFont (font (12.5f, true));
+    g.setFont (font (12.0f, true));
     auto col = b.getToggleState() ? (accent.getPerceivedBrightness() > 0.62f ? juce::Colours::black : juce::Colours::white)
                                   : textDim;
     g.setColour (col.withAlpha (b.isEnabled() ? 1.0f : 0.35f));
-    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (6, 2), juce::Justification::centred, 1);
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (5, 2), juce::Justification::centred, 2, 0.9f);
 }
 
 //==============================================================================
@@ -108,7 +120,6 @@ void ColourSwatches::paint (juce::Graphics& g)
         }
         else if (i == numLightColours - 1)
         {
-            // rainbow wheel for "cycle"
             for (int s = 0; s < 6; ++s)
             {
                 juce::Path seg;
@@ -139,6 +150,15 @@ void ColourSwatches::mouseUp (const juce::MouseEvent& e)
         onPick (i);
 }
 
+void ColourSwatches::mouseMove (const juce::MouseEvent& e)
+{
+    const int i = juce::jlimit (0, numLightColours - 1, e.x / (dot + gap));
+    const juce::String tips[numLightColours] = {
+        "Venue colour: the light colour that suits this venue", "Red", "Green", "Blue", "Purple", "Pink", "Amber", "White",
+        "Cycle: a new colour every bar" };
+    setTooltip ("Light colour: " + tips[i]);
+}
+
 //==============================================================================
 void LoudnessMeter::paint (juce::Graphics& g)
 {
@@ -154,10 +174,8 @@ void LoudnessMeter::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white);
     g.setFont (font (20.0f, true));
     const auto lufsTxt = lufs <= -69.0f ? juce::String ("--") : juce::String (lufs, 1);
-    auto valueRow = inner.removeFromTop (24.0f);
-    g.drawText (lufsTxt + " LUFS", valueRow, juce::Justification::left);
+    g.drawText (lufsTxt + " LUFS", inner.removeFromTop (24.0f), juce::Justification::left);
 
-    // bar from -30 to 0 LUFS, with schranz club-master zone (-8 to -5) marked
     auto bar = inner.removeFromTop (8.0f);
     g.setColour (outline);
     g.fillRoundedRectangle (bar, 3.0f);
@@ -198,49 +216,114 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
     setLookAndFeel (&lnf);
     addAndMakeVisible (scene);
 
+    // Drag "you are here"
+    scene.onDragStart = [this]
+    {
+        for (auto* id : { "distance", "side" })
+            if (auto* prm = proc.apvts.getParameter (id)) prm->beginChangeGesture();
+    };
+    scene.onMarkerMoved = [this] (float d, float s)
+    {
+        if (auto* prm = proc.apvts.getParameter ("distance")) prm->setValueNotifyingHost (prm->convertTo0to1 (d));
+        if (auto* prm = proc.apvts.getParameter ("side"))     prm->setValueNotifyingHost (prm->convertTo0to1 (s));
+    };
+    scene.onDragEnd = [this]
+    {
+        for (auto* id : { "distance", "side" })
+            if (auto* prm = proc.apvts.getParameter (id)) prm->endChangeGesture();
+    };
+
     for (int v = 0; v < numVenues; ++v)
     {
         auto* b = venueButtons.add (new juce::TextButton (venues[v].button));
         b->onClick = [this, v] { setChoice ("venue", v); };
-        b->setTooltip (venues[v].blurb);
+        b->setTooltip (juce::String (venues[v].name) + ": " + venues[v].blurb);
         addAndMakeVisible (b);
     }
 
+    const char* presetTips[] = { "Right up by the speakers: punchy, loud, mostly direct sound",
+                                 "In the middle of the crowd: a balance of PA and room",
+                                 "At the back or by the bar: more room, softer top end, narrower stereo" };
     for (int i = 0; i < numPositions; ++i)
     {
         auto* b = positionButtons.add (new juce::TextButton (positionNames[i]));
-        b->onClick = [this, i] { setChoice ("position", i); };
+        b->onClick = [this, i] { setPosition (presetDistances[i], 0.0f); };
+        b->setTooltip (juce::String (presetTips[i]) + ". Or drag YOU ARE HERE in the picture for anywhere in between.");
         addAndMakeVisible (b);
     }
 
     venueListen.onClick = [this] { setChoice ("listen", 0); };
     studioListen.onClick = [this] { setChoice ("listen", 1); };
     venueListen.setTooltip ("Hear your track in the venue");
-    studioListen.setTooltip ("Hear your track as it is now, to compare");
+    studioListen.setTooltip ("Hear your track exactly as it is, to compare (A/B)");
     addAndMakeVisible (venueListen);
     addAndMakeVisible (studioListen);
 
     levelMatch.setClickingTogglesState (true);
-    levelMatch.setTooltip ("Keeps the venue as loud as your studio mix, so A/B is a fair comparison");
+    levelMatch.setTooltip ("Keeps the venue as loud as your studio mix, so flicking VENUE / STUDIO is a fair comparison");
     levelMatchAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "levelMatch", levelMatch);
     addAndMakeVisible (levelMatch);
 
-    strobe.setClickingTogglesState (true);
-    strobe.setTooltip ("White flash on every beat (visual only)");
-    strobeAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "strobe", strobe);
-    addAndMakeVisible (strobe);
-
     swatches.onPick = [this] (int i) { setChoice ("lightColour", i); };
+    swatches.setTooltip ("Light colour");
     addAndMakeVisible (swatches);
+
+    meter.setTooltip ("LUFS: how loud the venue output is (the green zone is a typical club master).\n"
+                      "PEAK: highest level (red = clipping).\n"
+                      "PA SQUASH: how much the PA is flattening your kicks. Green is fine, red means the punch is going.");
     addAndMakeVisible (meter);
+
+    showBox.addItemList ([] { juce::StringArray a; for (auto* n : lightShowNames) a.add (n); return a; }(), 1);
+    showBox.setTooltip ("Light show style:\n" + juce::String (lightShowTips[0]) + "\n" + lightShowTips[1] + "\n"
+                        + lightShowTips[2] + "\n" + lightShowTips[3] + "\n" + lightShowTips[4]);
+    showAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "lightShow", showBox);
+    addAndMakeVisible (showBox);
+
+    strobeBox.addItemList ([] { juce::StringArray a; for (auto* n : strobeModeNames) a.add (n); return a; }(), 1);
+    strobeBox.setTooltip ("Strobe (visual only):\nWhite: white flash on every beat\nColour: flash in the light colour\n"
+                          "Colour burst: rapid colour flashes through the last beat of every bar");
+    strobeAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "strobeMode", strobeBox);
+    addAndMakeVisible (strobeBox);
+
+    darkness.setSliderStyle (juce::Slider::LinearHorizontal);
+    darkness.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    darkness.setColour (juce::Slider::trackColourId, juce::Colour (0xff55555c));
+    darkness.setColour (juce::Slider::thumbColourId, juce::Colours::white);
+    darkness.setTooltip ("Darkness: turns the house lights down. All the way up = pitch black, "
+                         "with only the light show and strobes. Great with the Dark show and a colour strobe.");
+    darknessAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "darkness", darkness);
+    addAndMakeVisible (darkness);
+
+    loadCrowd.setTooltip ("Use your own crowd recording (WAV, MP3, FLAC or AIFF). It loops automatically, "
+                          "plays into the room, and is remembered with your project.");
+    loadCrowd.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Choose a crowd recording", juce::File(),
+                                                       "*.wav;*.mp3;*.flac;*.aif;*.aiff;*.ogg");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  const auto f = fc.getResult();
+                                  if (f.existsAsFile() && ! proc.loadCrowdFile (f))
+                                      crowdFileLabel.setText ("Couldn't read that file", juce::dontSendNotification);
+                              });
+    };
+    builtInCrowd.setTooltip ("Go back to the built-in crowd (roar, swells and whistles)");
+    builtInCrowd.onClick = [this] { proc.clearCrowdFile(); };
+    crowdFileLabel.setFont (font (11.5f));
+    crowdFileLabel.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.8f));
+    addAndMakeVisible (loadCrowd);
+    addAndMakeVisible (builtInCrowd);
+    addAndMakeVisible (crowdFileLabel);
 
     const char* ids[]   = { "crowd", "crowdNoise", "drive", "mix", "output" };
     const char* names[] = { "CROWD", "CROWD NOISE", "PA DRIVE", "MIX", "OUTPUT" };
-    const char* tips[]  = { "How packed the room is: more people = less reverb, duller highs, more dancers",
-                            "Crowd roar, swells and whistles, played into the room",
-                            "How hard the sound system is pushed",
-                            "100% = full venue. Lower to blend your dry track back in",
-                            "Volume trim" };
+    const char* tips[]  = { "Crowd: how packed the room is. More people = less reverb, softer highs, and more dancers in the picture",
+                            "Crowd noise: how loud the crowd is. Built-in roar and whistles, or your own recording. "
+                            "It plays into the room and stops when you stop Ableton",
+                            "PA drive: how hard the sound system is pushed. More = gritty and squashed. Watch PA SQUASH in the meter",
+                            "Mix: 100% = full venue. Lower it to blend your untouched track back in",
+                            "Output: volume trim for the whole plugin" };
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         auto& k = knobs[i];
@@ -255,11 +338,12 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
         k.label.setText (names[i], juce::dontSendNotification);
         k.label.setJustificationType (juce::Justification::centred);
         k.label.setFont (font (11.0f, true));
+        k.label.setTooltip (tips[i]);
         addAndMakeVisible (k.slider);
         addAndMakeVisible (k.label);
     }
 
-    setSize (VenueScene::sceneWidth, sceneH + 300);
+    setSize (VenueScene::sceneWidth, sceneH + panelH);
     lastFrameMs = juce::Time::getMillisecondCounterHiRes();
     syncFromParameters();
     startTimerHz (30);
@@ -282,6 +366,21 @@ void VenueSimEditor::setChoice (const juce::String& paramId, int index)
     syncFromParameters();
 }
 
+void VenueSimEditor::setPosition (float distance, float side)
+{
+    const std::pair<const char*, float> values[] = { { "distance", distance }, { "side", side } };
+    for (auto& [id, value] : values)
+    {
+        if (auto* param = proc.apvts.getParameter (id))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (value));
+            param->endChangeGesture();
+        }
+    }
+    syncFromParameters();
+}
+
 juce::Colour VenueSimEditor::currentLightColour (double beat) const
 {
     const int c = juce::jlimit (0, numLightColours - 1, (int) proc.apvts.getRawParameterValue ("lightColour")->load());
@@ -298,10 +397,11 @@ juce::Colour VenueSimEditor::currentLightColour (double beat) const
 void VenueSimEditor::syncFromParameters()
 {
     const int v = proc.getVenue();
-    const int p = proc.getPosition();
     const bool check = venues[v].checkMode;
     const bool studio = proc.apvts.getRawParameterValue ("listen")->load() > 0.5f;
     const int colour = (int) proc.apvts.getRawParameterValue ("lightColour")->load();
+    const float distance = proc.getDistance();
+    const float side = proc.getSide();
 
     if (v != shownVenue)
     {
@@ -322,20 +422,28 @@ void VenueSimEditor::syncFromParameters()
         venueButtons[i]->setToggleState (i == v, juce::dontSendNotification);
     for (int i = 0; i < positionButtons.size(); ++i)
     {
-        positionButtons[i]->setToggleState (i == p && ! check, juce::dontSendNotification);
+        const bool near = std::abs (distance - presetDistances[i]) < 0.12f && std::abs (side) < 0.2f;
+        positionButtons[i]->setToggleState (near && ! check, juce::dontSendNotification);
         positionButtons[i]->setEnabled (! check);
     }
     knobs[0].slider.setEnabled (! check);
     knobs[1].slider.setEnabled (! check);
+    for (auto* c : std::initializer_list<juce::Component*> { &showBox, &strobeBox, &darkness, &loadCrowd, &builtInCrowd })
+        c->setEnabled (! check);
     venueListen.setToggleState (! studio, juce::dontSendNotification);
     studioListen.setToggleState (studio, juce::dontSendNotification);
+
+    const auto name = proc.getCrowdFileName();
+    const auto labelText = name.isEmpty() ? juce::String ("Built-in crowd") : "Your recording: " + name;
+    if (crowdFileLabel.getText() != labelText && crowdFileLabel.getText() != "Couldn't read that file")
+        crowdFileLabel.setText (labelText, juce::dontSendNotification);
+    builtInCrowd.setToggleState (name.isEmpty(), juce::dontSendNotification);
 }
 
 void VenueSimEditor::timerCallback()
 {
     syncFromParameters();
 
-    // Work out where we are in the music
     const double now = juce::Time::getMillisecondCounterHiRes();
     const double dt = juce::jlimit (0.0, 0.2, (now - lastFrameMs) / 1000.0);
     lastFrameMs = now;
@@ -356,28 +464,27 @@ void VenueSimEditor::timerCallback()
     const float target = playing ? 1.0f : 0.2f;
     energy += (target - energy) * (float) juce::jmin (1.0, dt * 3.0);
 
-    const int v = proc.getVenue();
-    scene.setState (proc.getPosition(), proc.apvts.getRawParameterValue ("crowd")->load(),
-                    currentLightColour (beat), strobe.getToggleState(),
-                    studioListen.getToggleState());
+    renderFrameForTest (beat, playing);
     scene.setTempo (beat, bpm, playing, energy, proc.meterLevel.load());
     scene.repaint();
-
-    meter.lufs = proc.meterLufs.load();
-    meter.peakDb = proc.meterPeakDb.load();
-    meter.squashDb = proc.meterSquashDb.load();
-    meter.matchDb = proc.meterMatchDb.load();
-    meter.matching = levelMatch.getToggleState();
-    meter.accent = juce::Colour (venues[v].accent);
     meter.repaint();
 }
 
 void VenueSimEditor::renderFrameForTest (double beat, bool playing)
 {
     syncFromParameters();
-    scene.setState (proc.getPosition(), proc.apvts.getRawParameterValue ("crowd")->load(),
-                    currentLightColour (beat), strobe.getToggleState(), studioListen.getToggleState());
+    VenueScene::Look look;
+    look.distance = proc.getDistance();
+    look.side = proc.getSide();
+    look.density = proc.apvts.getRawParameterValue ("crowd")->load();
+    look.darkness = proc.apvts.getRawParameterValue ("darkness")->load();
+    look.light = currentLightColour (beat);
+    look.show = (int) proc.apvts.getRawParameterValue ("lightShow")->load();
+    look.strobe = (int) proc.apvts.getRawParameterValue ("strobeMode")->load();
+    look.studio = studioListen.getToggleState();
+    scene.setLook (look);
     scene.setTempo (beat, proc.hostBpm.load(), playing, playing ? 1.0f : 0.2f, 0.6f);
+
     meter.lufs = proc.meterLufs.load();
     meter.peakDb = proc.meterPeakDb.load();
     meter.squashDb = proc.meterSquashDb.load();
@@ -398,13 +505,22 @@ void VenueSimEditor::paint (juce::Graphics& g)
     g.drawText ("VENUE", 22, sceneH + 12, 200, 14, juce::Justification::left);
     g.drawText ("CHECK ON", 630, sceneH + 12, 200, 14, juce::Justification::left);
     g.drawText ("WHERE YOU'RE STANDING", 22, sceneH + 88, 300, 14, juce::Justification::left);
-    g.drawText ("LIGHTS", 22, sceneH + 156, 200, 14, juce::Justification::left);
+    g.drawText ("LIGHT COLOUR", 22, sceneH + 152, 200, 14, juce::Justification::left);
+    g.drawText ("SHOW", 22, sceneH + 208, 100, 14, juce::Justification::left);
+    g.drawText ("STROBE", 170, sceneH + 208, 100, 14, juce::Justification::left);
+    g.drawText ("DARKNESS", 318, sceneH + 208, 100, 14, juce::Justification::left);
+    g.drawText ("CROWD SOUND", 22, sceneH + 264, 200, 14, juce::Justification::left);
     g.drawText ("LISTEN", 846, sceneH + 88, 200, 14, juce::Justification::left);
+
+    g.setFont (font (10.5f));
+    g.setColour (textDim.withAlpha (0.6f));
+    g.drawText ("or drag YOU ARE HERE in the picture", 180, sceneH + 88, 260, 14, juce::Justification::left);
 
     g.setFont (font (11.5f));
     g.setColour (textDim.withAlpha (0.7f));
-    g.drawText ("Put it last on the master. Flick VENUE / STUDIO to compare, and switch it off before you export.",
-                22, getHeight() - 26, 620, 16, juce::Justification::left);
+    g.drawText ("Put it last on the master. Flick VENUE / STUDIO to compare, and switch it off before you export. "
+                "Hover over anything for help.",
+                22, getHeight() - 24, 800, 16, juce::Justification::left);
 }
 
 void VenueSimEditor::resized()
@@ -412,22 +528,24 @@ void VenueSimEditor::resized()
     scene.setBounds (0, 0, VenueScene::sceneWidth, sceneH);
 
     const int m = 22;
-    // venue + check-on buttons
     const int vy = sceneH + 30;
     for (int i = 0; i < numRealVenues; ++i)
-        venueButtons[i]->setBounds (m + i * 148, vy, 140, 40);
+        venueButtons[i]->setBounds (m + i * 120, vy, 114, 40);
     for (int i = numRealVenues; i < numVenues; ++i)
         venueButtons[i]->setBounds (630 + (i - numRealVenues) * 132, vy, 124, 40);
 
-    // positions
     for (int i = 0; i < numPositions; ++i)
         positionButtons[i]->setBounds (m + i * 150, sceneH + 106, 142, 34);
 
-    // lights
-    swatches.setBounds (m, sceneH + 176, numLightColours * (ColourSwatches::dot + ColourSwatches::gap), ColourSwatches::dot);
-    strobe.setBounds (m + 316, sceneH + 175, 126, 28);
+    swatches.setBounds (m, sceneH + 170, numLightColours * (ColourSwatches::dot + ColourSwatches::gap), ColourSwatches::dot);
+    showBox.setBounds (m, sceneH + 226, 140, 26);
+    strobeBox.setBounds (170, sceneH + 226, 140, 26);
+    darkness.setBounds (314, sceneH + 226, 140, 26);
 
-    // knobs
+    loadCrowd.setBounds (m, sceneH + 282, 140, 28);
+    builtInCrowd.setBounds (170, sceneH + 282, 90, 28);
+    crowdFileLabel.setBounds (266, sceneH + 282, 210, 28);
+
     const int kx = 486, kw = 68;
     for (size_t i = 0; i < knobs.size(); ++i)
     {
@@ -436,7 +554,6 @@ void VenueSimEditor::resized()
         knobs[i].slider.setBounds (x, sceneH + 104, kw, 96);
     }
 
-    // listen A/B, level match, meter
     venueListen.setBounds (846, sceneH + 106, 84, 34);
     studioListen.setBounds (934, sceneH + 106, 84, 34);
     levelMatch.setBounds (846, sceneH + 146, 172, 26);

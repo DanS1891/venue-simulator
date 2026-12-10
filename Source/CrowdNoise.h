@@ -33,6 +33,16 @@ public:
         swellCountdown = (int) (sr * 4.0);
     }
 
+    // Silence everything at once (used when the transport stops).
+    void reset()
+    {
+        for (auto& v : voices) { v.bpL.reset(); v.bpR.reset(); }
+        rumbleL.reset();
+        rumbleR.reset();
+        for (auto& w : whistles) w.active = false;
+        swell = swellTarget = 0.0f;
+    }
+
     // Adds the crowd into L/R. level 0..1 (knob), density 0..1 (how full the room is).
     void process (float* L, float* R, int n, float level, float density)
     {

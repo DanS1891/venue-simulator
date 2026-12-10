@@ -55,7 +55,8 @@ VenueSimProcessor::VenueSimProcessor()
       apvts (*this, nullptr, "VenueSim", createLayout())
 {
     venueParam      = apvts.getRawParameterValue ("venue");
-    positionParam   = apvts.getRawParameterValue ("position");
+    distanceParam   = apvts.getRawParameterValue ("distance");
+    sideParam       = apvts.getRawParameterValue ("side");
     crowdParam      = apvts.getRawParameterValue ("crowd");
     crowdNoiseParam = apvts.getRawParameterValue ("crowdNoise");
     driveParam      = apvts.getRawParameterValue ("drive");
@@ -107,8 +108,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout VenueSimProcessor::createLay
     AudioProcessorValueTreeState::ParameterLayout layout;
 
     const StringArray venueNames { "Concrete Warehouse", "Industrial Hall", "Basement Club", "Festival Stage",
-                                   "Phone", "Car", "Laptop" };
-    const StringArray positionLabels { "Front", "Middle", "Back" };
+                                   "Derelict Bunker", "Phone", "Car", "Laptop" };
+    StringArray showNames, strobeNames;
+    for (auto* n : lightShowNames) showNames.add (n);
+    for (auto* n : strobeModeNames) strobeNames.add (n);
     StringArray colourNames;
     for (auto* c : lightColourNames)
         colourNames.add (c);
@@ -117,7 +120,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout VenueSimProcessor::createLay
         [] (float x, int) { return String (roundToInt (x * 100)) + "%"; });
 
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "venue", 1 }, "Venue", venueNames, 0));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "position", 1 }, "Position", positionLabels, 1));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "distance", 1 }, "Distance From PA",
+                    NormalisableRange<float> (0.0f, 1.0f), 0.5f,
+                    AudioParameterFloatAttributes().withStringFromValueFunction (
+                        [] (float x, int) { return x < 0.25f ? String ("Front") : x < 0.75f ? String ("Middle") : String ("Back"); })));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "side", 1 }, "Left / Right",
+                    NormalisableRange<float> (-1.0f, 1.0f), 0.0f));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "crowd", 1 }, "Crowd",
                     NormalisableRange<float> (0.0f, 1.0f), 0.6f, percent));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "crowdNoise", 1 }, "Crowd Noise",
@@ -134,7 +142,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout VenueSimProcessor::createLay
                     StringArray { "Venue", "Studio" }, 0));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "levelMatch", 1 }, "Level Match", true));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lightColour", 1 }, "Light Colour", colourNames, 0));
-    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "strobe", 1 }, "Strobe", false));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lightShow", 1 }, "Light Show", showNames, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "strobeMode", 1 }, "Strobe", strobeNames, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "darkness", 1 }, "Darkness",
+                    NormalisableRange<float> (0.0f, 1.0f), 0.3f, percent));
     return layout;
 }
 
@@ -162,8 +173,13 @@ void VenueSimProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     dry.setSize (2, samplesPerBlock);
 
-    for (auto* s : { &driveSmooth, &mixSmooth, &outSmooth, &listenSmooth, &widthSmooth })
+    for (auto* s : { &driveSmooth, &mixSmooth, &outSmooth, &listenSmooth, &widthSmooth, &balanceLSmooth, &balanceRSmooth })
         s->reset (sampleRate, 0.03);
+    gateSmooth.reset (sampleRate, 0.12);
+    gateSmooth.setCurrentAndTargetValue (1.0f);
+    balanceLSmooth.setCurrentAndTargetValue (1.0f);
+    balanceRSmooth.setCurrentAndTargetValue (1.0f);
+    tailCleared = false;
     matchSmooth.reset (sampleRate, 0.4);
 
     driveSmooth.setCurrentAndTargetValue (driveParam->load());
@@ -207,25 +223,43 @@ void VenueSimProcessor::refreshImpulse (bool force)
 {
     const int v = getVenue();
     const bool check = venues[v].checkMode;
-    const int p = check ? 1 : getPosition();
+    const float distance = check ? 0.5f : getDistance();
     const float crowd = check ? 0.5f : crowdParam->load();
 
-    if (! force && v == loadedVenue && p == loadedPosition && std::abs (crowd - loadedCrowd) < 0.02f)
+    if (! force && v == loadedVenue && std::abs (distance - loadedDistance) < 0.01f && std::abs (crowd - loadedCrowd) < 0.02f)
         return;
 
-    const auto& src = impulses[(size_t) (v * numPositions + p)];
-    if (src.buffer.getNumSamples() == 0)
+    // Blend the two nearest listening positions (front-middle or middle-back),
+    // so dragging "you are here" moves smoothly through the room.
+    int i0 = 1;
+    float blend = 0.0f;
+    if (! check)
+    {
+        i0 = distance < 0.5f ? 0 : 1;
+        blend = distance < 0.5f ? distance / 0.5f : (distance - 0.5f) / 0.5f;
+    }
+    const auto& a = impulses[(size_t) (v * numPositions + i0)];
+    const auto& b = impulses[(size_t) (v * numPositions + juce::jmin (i0 + 1, numPositions - 1))];
+    if (a.buffer.getNumSamples() == 0)
         return;
+    const bool useB = ! check && b.buffer.getNumSamples() > 0;
+    const auto& src = a;
 
-    juce::AudioBuffer<float> ir;
-    ir.makeCopyOf (src.buffer);
+    juce::AudioBuffer<float> ir (2, juce::jmax (a.buffer.getNumSamples(), useB ? b.buffer.getNumSamples() : 0));
+    ir.clear();
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        ir.addFrom (ch, 0, a.buffer, ch, 0, a.buffer.getNumSamples(), useB ? 1.0f - blend : 1.0f);
+        if (useB)
+            ir.addFrom (ch, 0, b.buffer, ch, 0, b.buffer.getNumSamples(), blend);
+    }
 
-    auto energy = [] (const juce::AudioBuffer<float>& b)
+    auto energy = [] (const juce::AudioBuffer<float>& buf)
     {
         double e = 0.0;
-        for (int ch = 0; ch < b.getNumChannels(); ++ch)
-            for (int i = 0; i < b.getNumSamples(); ++i)
-                e += (double) b.getSample (ch, i) * b.getSample (ch, i);
+        for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+            for (int i = 0; i < buf.getNumSamples(); ++i)
+                e += (double) buf.getSample (ch, i) * buf.getSample (ch, i);
         return e;
     };
     const double energyBefore = energy (ir);
@@ -251,6 +285,21 @@ void VenueSimProcessor::refreshImpulse (bool force)
         }
     }
 
+    // Keep left and right equally loud, so the kick sits dead centre
+    // (the side-to-side balance comes from where you stand, not the room file).
+    {
+        double e[2] = { 0.0, 0.0 };
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < ir.getNumSamples(); ++i)
+                e[ch] += (double) ir.getSample (ch, i) * ir.getSample (ch, i);
+        if (e[0] > 0.0 && e[1] > 0.0)
+        {
+            const double avg = 0.5 * (e[0] + e[1]);
+            ir.applyGain (0, 0, ir.getNumSamples(), (float) std::sqrt (avg / e[0]));
+            ir.applyGain (1, 0, ir.getNumSamples(), (float) std::sqrt (avg / e[1]));
+        }
+    }
+
     // Same loudness whatever the crowd setting, with -8 dB headroom.
     const double energyAfter = energy (ir);
     if (energyAfter > 0.0)
@@ -262,7 +311,7 @@ void VenueSimProcessor::refreshImpulse (bool force)
                               juce::dsp::Convolution::Normalise::no);
 
     loadedVenue = v;
-    loadedPosition = p;
+    loadedDistance = distance;
     loadedCrowd = crowd;
 }
 
@@ -287,9 +336,30 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             if (auto ppq = pos->getPpqPosition())
                 hostPpq = *ppq;
             hostPlaying = pos->getIsPlaying();
+            hostHasTransport = true;
             hostTimeMs = juce::Time::getMillisecondCounterHiRes();
         }
     }
+
+    // When Ableton stops, the venue stops too: fade out the room tail and the
+    // crowd, then clear them so nothing rings on. Your dry signal still passes.
+    const bool stopped = hostHasTransport.load() && ! hostPlaying.load();
+    gateSmooth.setTargetValue (stopped ? 0.0f : 1.0f);
+    if (stopped && ! gateSmooth.isSmoothing() && gateSmooth.getCurrentValue() <= 0.0f)
+    {
+        if (! tailCleared)
+        {
+            room.reset();
+            crowdNoise.reset();
+            tailCleared = true;
+        }
+        buffer.applyGain (juce::Decibels::decibelsToGain (outputParam->load()));
+        meterLufs = -70.0f;
+        meterPeakDb = -70.0f;
+        meterLevel = 0.0f;
+        return;
+    }
+    tailCleared = false;
 
     const int venue = getVenue();
     const auto& v = venues[venue];
@@ -328,7 +398,7 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     float peakBefore, rmsBefore, peakAfter, rmsAfter;
     peakAndRms (peakBefore, rmsBefore);
 
-    driveSmooth.setTargetValue (driveParam->load());
+    driveSmooth.setTargetValue (juce::jmin (1.0f, driveParam->load() + v.grit * (1.0f - driveParam->load())));
     for (int i = 0; i < n; ++i)
     {
         const float d = driveSmooth.getNextValue();
@@ -352,15 +422,26 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     // 3) The crowd, in the room
     if (! v.checkMode)
-        crowdNoise.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n,
-                            crowdNoiseParam->load(), crowd);
+    {
+        if (hasRecording.load())
+            addRecording (buffer, n, crowdNoiseParam->load() * (0.25f + 0.75f * crowd) * 0.45f);
+        else
+            crowdNoise.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n,
+                                crowdNoiseParam->load(), crowd);
+    }
 
     // 4) The room, and the bodies in it
     room.process (ctx);
     crowdAbsorb.process (ctx);
 
     // 5) Stereo width (phones are mono, laptops narrow, crowds smear it)
-    widthSmooth.setTargetValue (v.width);
+    //    Further back, the stereo image smears into the room. Off to one side,
+    //    the nearer speaker stack is louder.
+    const float distance = v.checkMode ? 0.5f : getDistance();
+    const float sideAmt = v.checkMode ? 0.0f : getSide();
+    widthSmooth.setTargetValue (v.width * (v.checkMode ? 1.0f : 1.0f - 0.45f * distance));
+    balanceLSmooth.setTargetValue (1.0f - 0.45f * juce::jmax (0.0f, sideAmt));
+    balanceRSmooth.setTargetValue (1.0f - 0.45f * juce::jmax (0.0f, -sideAmt));
     {
         auto* L = buffer.getWritePointer (0);
         auto* R = buffer.getWritePointer (1);
@@ -369,8 +450,8 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             const float w = widthSmooth.getNextValue();
             const float mid = 0.5f * (L[i] + R[i]);
             const float side = 0.5f * (L[i] - R[i]) * w;
-            L[i] = mid + side;
-            R[i] = mid - side;
+            L[i] = (mid + side) * balanceLSmooth.getNextValue();
+            R[i] = (mid - side) * balanceRSmooth.getNextValue();
         }
     }
 
@@ -402,11 +483,12 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         const float m = mixSmooth.getNextValue();
         const float studio = listenSmooth.getNextValue();
         const float o = outSmooth.getNextValue();
+        const float gate = gateSmooth.getNextValue();
         for (int ch = 0; ch < chans; ++ch)
         {
             auto* s = buffer.getWritePointer (ch);
             const float d = dry.getSample (ch, i);
-            const float venueOut = d * (1.0f - m) + s[i] * m;
+            const float venueOut = (d * (1.0f - m) + s[i] * m) * gate + d * (1.0f - gate);
             s[i] = (venueOut * (1.0f - studio) + d * studio) * o;
         }
     }
@@ -422,6 +504,100 @@ void VenueSimProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     meterLevel = (float) juce::jlimit (0.0, 1.0, std::sqrt (outMsShort) * 3.0);
 }
 
+void VenueSimProcessor::addRecording (juce::AudioBuffer<float>& buffer, int n, float gain)
+{
+    const juce::SpinLock::ScopedTryLockType lock (recordingLock);
+    if (! lock.isLocked() || recording == nullptr || recording->getNumSamples() < 2)
+        return;
+
+    const int len = recording->getNumSamples();
+    const double step = recordingRate / currentRate;
+    const float* srcL = recording->getReadPointer (0);
+    const float* srcR = recording->getReadPointer (1);
+    auto* L = buffer.getWritePointer (0);
+    auto* R = buffer.getWritePointer (1);
+
+    for (int i = 0; i < n; ++i)
+    {
+        const int i0 = (int) recordingPos;
+        const int i1 = (i0 + 1) % len;
+        const float f = (float) (recordingPos - i0);
+        L[i] += (srcL[i0] + (srcL[i1] - srcL[i0]) * f) * gain;
+        R[i] += (srcR[i0] + (srcR[i1] - srcR[i0]) * f) * gain;
+        recordingPos += step;
+        if (recordingPos >= len)
+            recordingPos -= len;
+    }
+}
+
+bool VenueSimProcessor::loadCrowdFile (const juce::File& file)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples < (juce::int64) (reader->sampleRate * 4.0))
+        return false;
+
+    const int len = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 180.0));
+    auto fresh = std::make_unique<juce::AudioBuffer<float>> (2, len);
+    reader->read (fresh.get(), 0, len, 0, true, reader->numChannels > 1);
+    if (reader->numChannels == 1)
+        fresh->copyFrom (1, 0, *fresh, 0, 0, len);
+
+    // Make it loop smoothly: crossfade the last 1.5 s into the start
+    const int xf = juce::jmin ((int) (reader->sampleRate * 1.5), len / 4);
+    const int loopLen = len - xf;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        auto* d = fresh->getWritePointer (ch);
+        for (int i = 0; i < xf; ++i)
+        {
+            const float t = (float) i / (float) xf * juce::MathConstants<float>::halfPi;
+            d[i] = d[i] * std::sin (t) + d[loopLen + i] * std::cos (t);
+        }
+    }
+    fresh->setSize (2, loopLen, true);
+
+    // Level it to about -20 dBFS RMS
+    double sum = 0.0;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const float r = fresh->getRMSLevel (ch, 0, loopLen);
+        sum += (double) r * r;
+    }
+    const double rms = std::sqrt (sum / 2.0);
+    if (rms > 1.0e-6)
+        fresh->applyGain ((float) (0.1 / rms));
+
+    {
+        const juce::SpinLock::ScopedLockType lock (recordingLock);
+        std::swap (recording, fresh);
+        recordingRate = reader->sampleRate;
+        recordingPos = 0.0;
+    }
+    hasRecording = true;
+    recordingFile = file;
+    apvts.state.setProperty ("crowdFile", file.getFullPathName(), nullptr);
+    return true;   // the old buffer (in 'fresh') is freed here, off the audio thread
+}
+
+void VenueSimProcessor::clearCrowdFile()
+{
+    hasRecording = false;
+    std::unique_ptr<juce::AudioBuffer<float>> old;
+    {
+        const juce::SpinLock::ScopedLockType lock (recordingLock);
+        std::swap (recording, old);
+    }
+    recordingFile = juce::File();
+    apvts.state.setProperty ("crowdFile", juce::String(), nullptr);
+}
+
+juce::String VenueSimProcessor::getCrowdFileName() const
+{
+    return hasRecording.load() ? recordingFile.getFileNameWithoutExtension() : juce::String();
+}
+
 void VenueSimProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = apvts.copyState().createXml())
@@ -432,7 +608,14 @@ void VenueSimProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
+        {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            const juce::String path = apvts.state.getProperty ("crowdFile").toString();
+            if (path.isNotEmpty() && juce::File (path).existsAsFile())
+                loadCrowdFile (juce::File (path));
+            else
+                clearCrowdFile();
+        }
 }
 
 juce::AudioProcessorEditor* VenueSimProcessor::createEditor()

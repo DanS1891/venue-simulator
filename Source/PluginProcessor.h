@@ -38,8 +38,14 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    int getVenue() const    { return juce::jlimit (0, numVenues - 1, (int) venueParam->load()); }
-    int getPosition() const { return juce::jlimit (0, numPositions - 1, (int) positionParam->load()); }
+    int getVenue() const      { return juce::jlimit (0, numVenues - 1, (int) venueParam->load()); }
+    float getDistance() const { return juce::jlimit (0.0f, 1.0f, distanceParam->load()); }   // 0 front .. 1 back
+    float getSide() const     { return juce::jlimit (-1.0f, 1.0f, sideParam->load()); }      // -1 left .. 1 right
+
+    // Your own crowd recording (any length; up to 3 minutes is used, looped)
+    bool loadCrowdFile (const juce::File& file);
+    void clearCrowdFile();
+    juce::String getCrowdFileName() const;
 
     // Loads the room sound for the current venue/position/crowd if anything changed.
     void refreshImpulse (bool force = false);
@@ -48,7 +54,7 @@ public:
 
     // Tempo from Ableton, for the light show and crowd
     std::atomic<double> hostBpm { 150.0 }, hostPpq { 0.0 }, hostTimeMs { 0.0 };
-    std::atomic<bool> hostPlaying { false };
+    std::atomic<bool> hostPlaying { false }, hostHasTransport { false };
 
     // Meter readings for the plugin window
     std::atomic<float> meterLufs { -70.0f }, meterPeakDb { -70.0f }, meterSquashDb { 0.0f },
@@ -78,20 +84,30 @@ private:
     Filter hp1, hp2, lowShelf, midBell, highShelf, lp1, lp2, crowdAbsorb;
     CrowdNoise crowdNoise;
     juce::dsp::Limiter<float> safetyLimiter;
+
+    std::unique_ptr<juce::AudioBuffer<float>> recording;
+    double recordingRate = 48000.0, recordingPos = 0.0;
+    juce::SpinLock recordingLock;
+    std::atomic<bool> hasRecording { false };
+    juce::File recordingFile;
+    void addRecording (juce::AudioBuffer<float>& buffer, int n, float gain);
     LoudnessMeter dryMeter, wetMeter, outMeter;
 
     juce::AudioBuffer<float> dry;
-    juce::SmoothedValue<float> driveSmooth, mixSmooth, outSmooth, listenSmooth, matchSmooth, widthSmooth;
+    juce::SmoothedValue<float> driveSmooth, mixSmooth, outSmooth, listenSmooth, matchSmooth, widthSmooth,
+                               balanceLSmooth, balanceRSmooth, gateSmooth;
+    bool tailCleared = false;
     double currentRate = 48000.0;
     double dryMs = 0.0, wetMs = 0.0, outMsShort = 0.0, squashEma = 0.0, peakEma = -70.0;
 
-    int loadedVenue = -1, loadedPosition = -1;
-    float loadedCrowd = -1.0f;
+    int loadedVenue = -1;
+    float loadedDistance = -1.0f, loadedCrowd = -1.0f;
     int filterVenue = -1;
     float filterCrowd = -1.0f;
 
     std::atomic<float>* venueParam = nullptr;
-    std::atomic<float>* positionParam = nullptr;
+    std::atomic<float>* distanceParam = nullptr;
+    std::atomic<float>* sideParam = nullptr;
     std::atomic<float>* crowdParam = nullptr;
     std::atomic<float>* crowdNoiseParam = nullptr;
     std::atomic<float>* driveParam = nullptr;

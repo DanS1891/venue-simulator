@@ -19,7 +19,8 @@ public:
 };
 
 // Row of light colour dots
-class ColourSwatches : public juce::Component
+class ColourSwatches : public juce::Component,
+                       public juce::SettableTooltipClient
 {
 public:
     std::function<void (int)> onPick;
@@ -28,13 +29,14 @@ public:
 
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent&) override;
-    juce::String getTooltip (int index) const { return lightColourNames[index]; }
+    void mouseMove (const juce::MouseEvent&) override;
 
     static constexpr int dot = 26, gap = 8;
 };
 
 // Loudness / peak / PA squash readout
-class LoudnessMeter : public juce::Component
+class LoudnessMeter : public juce::Component,
+                      public juce::SettableTooltipClient
 {
 public:
     float lufs = -70.0f, peakDb = -70.0f, squashDb = 0.0f, matchDb = 0.0f;
@@ -64,15 +66,25 @@ private:
 
     VenueSimProcessor& proc;
     VenueLookAndFeel lnf;
-    juce::TooltipWindow tooltips { this, 600 };
+    juce::TooltipWindow tooltips { this, 300 };
 
     VenueScene scene;
     juce::OwnedArray<juce::TextButton> venueButtons, positionButtons;
     juce::TextButton venueListen { "VENUE" }, studioListen { "STUDIO" };
-    juce::TextButton levelMatch { "LEVEL MATCH" }, strobe { "STROBE" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> levelMatchAttach, strobeAttach;
+    juce::TextButton levelMatch { "LEVEL MATCH" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> levelMatchAttach;
     ColourSwatches swatches;
     LoudnessMeter meter;
+
+    juce::ComboBox showBox, strobeBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> showAttach, strobeAttach;
+    juce::Slider darkness;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> darknessAttach;
+
+    juce::TextButton loadCrowd { "LOAD YOUR OWN..." }, builtInCrowd { "BUILT-IN" };
+    juce::Label crowdFileLabel;
+    std::unique_ptr<juce::FileChooser> chooser;
+    void setPosition (float distance, float side);
 
     struct Knob
     {
@@ -81,6 +93,8 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     std::array<Knob, 5> knobs;
+
+    static constexpr float presetDistances[3] = { 0.1f, 0.5f, 0.9f };
 
     int shownVenue = -1;
     double idleBeat = 0.0, lastFrameMs = 0.0;

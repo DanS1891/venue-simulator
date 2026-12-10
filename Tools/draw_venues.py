@@ -328,7 +328,77 @@ def laptop():
     return s
 
 
-for name, fn in (("warehouse", warehouse), ("hall", hall), ("basement", basement), ("festival", festival),
+def bunker():
+    """Derelict bunker: low raw concrete, pipes, stains, scrawls. Booth at (450,206,140,30)."""
+    s, c = surface()
+    vy = 200
+    rnd = random.Random(13)
+    vgrad(c, [(0, (0.07, 0.075, 0.07, 1)), (1, (0.03, 0.03, 0.03, 1))])
+    c.paint()
+    # receding wall and ceiling panels
+    for i in range(10):
+        t = (i / 10) ** 1.5
+        half_w = 110 + (1 - t) * W * 0.6
+        top = vy - 50 - (1 - t) * (vy + 20) * 0.5
+        bot = vy + 50 + (1 - t) * (H - vy)
+        shade = 0.05 + 0.08 * (1 - t)
+        c.set_source_rgba(shade, shade * 1.05, shade, 1)
+        c.set_line_width(3 + (1 - t) * 12)
+        c.rectangle(VX - half_w, top, half_w * 2, bot - top)
+        c.stroke()
+    # stains and damp patches
+    for _ in range(70):
+        x, y = rnd.uniform(0, W), rnd.uniform(0, H * 0.75)
+        r = rnd.uniform(10, 70)
+        glow(c, x, y, r, (0.0, 0.02, 0.0), rnd.uniform(0.15, 0.4))
+    # pipes along the ceiling, converging
+    for k, (off, thick) in enumerate(((-160, 22), (-60, 14), (90, 18), (200, 26))):
+        c.set_line_width(thick)
+        c.set_source_rgba(0.13, 0.12, 0.11, 1)
+        c.move_to(VX + off * 4.5, -20)
+        c.line_to(VX + off * 0.6, vy - 52)
+        c.stroke()
+        c.set_line_width(thick * 0.25)
+        c.set_source_rgba(0.25, 0.22, 0.18, 0.6)
+        c.move_to(VX + off * 4.5 - thick * 0.2, -20)
+        c.line_to(VX + off * 0.6 - thick * 0.05, vy - 52)
+        c.stroke()
+    # scrawls on the walls
+    c.set_line_width(2.2)
+    for _ in range(9):
+        side = rnd.choice([-1, 1])
+        x = VX + side * rnd.uniform(260, 470)
+        y = rnd.uniform(140, 300)
+        c.set_source_rgba(0.6, 0.6, 0.55, 0.10)
+        c.move_to(x, y)
+        for _ in range(6):
+            c.rel_curve_to(rnd.uniform(-20, 20), rnd.uniform(-20, 20), rnd.uniform(-20, 30),
+                           rnd.uniform(-15, 15), rnd.uniform(10, 40), rnd.uniform(-10, 10))
+        c.stroke()
+    # caged bulbs (off)
+    for x in (300, 740):
+        c.set_source_rgb(0.15, 0.14, 0.12)
+        c.arc(x, 70, 7, 0, 2 * math.pi)
+        c.fill()
+    # floor
+    vgrad(c, [(0, (0.05, 0.05, 0.05, 1)), (1, (0.09, 0.09, 0.085, 1))], vy + 40, H)
+    poly(c, [(VX - 130, vy + 42), (VX + 130, vy + 42), (W + 100, H), (-100, H)])
+    c.fill()
+    # booth: trestle table
+    c.set_source_rgb(0.02, 0.02, 0.02)
+    c.rectangle(450, 206, 140, 30)
+    c.fill()
+    # grain over everything
+    for _ in range(9000):
+        a = rnd.uniform(0.02, 0.09)
+        c.set_source_rgba(1, 1, 1, a) if rnd.random() < 0.5 else c.set_source_rgba(0, 0, 0, a * 2)
+        c.rectangle(rnd.uniform(0, W), rnd.uniform(0, H), 1.2, 1.2)
+        c.fill()
+    vignette(c, 0.85)
+    return s
+
+
+for name, fn in (("warehouse", warehouse), ("hall", hall), ("basement", basement), ("festival", festival), ("bunker", bunker),
                  ("phone", phone), ("car", car), ("laptop", laptop)):
     fn().write_to_png(f"{OUT}/{name}.png")
     print(name)

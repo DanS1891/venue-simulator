@@ -1,30 +1,35 @@
-# Venue Simulator (v0.2)
+# Venue Simulator (v0.3)
 
 A VST3 plugin for Ableton. Pick a venue, see it, and hear your track as if it's
 playing there: through a big PA, in that room, from where you're standing. The
-lights and the crowd move in time with Ableton's tempo.
+lights and the crowd move in time with Ableton's tempo, and everything stops
+when you stop Ableton.
 
 ## What's inside
 
 | Control | What it does |
 |---|---|
-| **Venue** | Concrete Warehouse, Industrial Hall, Basement Club, Festival Stage |
+| **Venue** | Concrete Warehouse, Industrial Hall, Basement Club, Festival Stage, Derelict Bunker (gritty) |
 | **Check on** | Phone, Car, Laptop: hear how the track translates off the big rig |
-| **Where you're standing** | Front of PA (punchy) / Middle of crowd / Back or bar (washy, dull) |
+| **Where you're standing** | Front / Middle / Back presets, or **drag YOU ARE HERE** anywhere in the crowd (left/right too) |
 | **Crowd** | Empty to rammed. More people means less reverb, softer highs and more dancers |
-| **Crowd Noise** | Roar, swells and whistles, played into the room |
+| **Crowd Noise** | Built-in roar, swells and whistles, or **load your own recording** (it loops automatically) |
 | **PA Drive** | How hard the sound system is pushed (saturation and squash) |
 | **Mix** | 100% = full venue. Lower it to blend in your dry track |
 | **Output** | Volume trim |
 | **Listen: Venue / Studio** | A/B between the venue and your track as it is |
 | **Level Match** | Keeps the venue as loud as your studio mix, so A/B is fair |
-| **Lights** | Colour of the light show (V = venue colour, rainbow = changes every bar) |
-| **Strobe** | White flash on every beat (visual only) |
+| **Light colour** | 9 options (V = venue colour, rainbow = changes every bar) |
+| **Show** | Classic, Lasers, Scanners, Blinders, Dark |
+| **Strobe** | Off, White, Colour, Colour burst (visual only) |
+| **Darkness** | Turns the house lights down, all the way to pitch black |
 | **Loudness meter** | Short-term LUFS, peak, PA squash (how much the PA flattens your kicks) |
 
+Hover over any control in the plugin for a short explanation.
+
 The room sounds are rough, synthetic estimates of each kind of space. They are
-not recordings of real venues. The lights and crowd sync to Ableton's tempo
-while it's playing, and sway gently when it's stopped.
+not recordings of real venues. Bass below 150 Hz is kept mono, like a real
+room, so your kick stays centred.
 
 ## Get the plugin (no coding needed)
 
@@ -60,5 +65,8 @@ while it's playing, and sway gently when it's stopped.
 - `Resources/IRs` holds the room sounds (3 per venue).
 - `Resources/Images` holds the pictures (1040 x 420).
 - `Tools/make_irs.py`, `Tools/make_check_irs.py` and `Tools/draw_venues.py` made them.
+
+Your own crowd recordings are never stored in this repository: the plugin
+remembers where the file is on your computer.
 
 Upload any changed files to GitHub and it rebuilds automatically.

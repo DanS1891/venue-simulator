@@ -1,9 +1,23 @@
-// Offline test: runs a schranz-ish test loop through every venue/position,
-// writes the audio out, and saves a picture of the plugin window per venue.
+// Offline test: runs a schranz-ish loop through the venues, checks the
+// transport stop, A/B and crowd loading, and saves pictures of the window.
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <thread>
+
+struct FakePlayHead : juce::AudioPlayHead
+{
+    bool playing = true;
+    double ppq = 0.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setIsPlaying (playing);
+        info.setBpm (150.0);
+        info.setPpqPosition (ppq);
+        return info;
+    }
+};
 
 static void setParam (VenueSimProcessor& p, const char* id, float value)
 {
@@ -21,14 +35,12 @@ static juce::AudioBuffer<float> makeLoop (double sr, double secs)
     for (int i = 0; i < n; ++i)
     {
         const double t = i / sr;
-        if (t > 4.0) break;                       // stop after 4 s to hear the tail
+        if (t > 4.0) break;
         const double tb = std::fmod (t, beat);
-        const double f = 50.0 + 120.0 * std::exp (-tb * 30.0);
-        double phase = 2.0 * juce::MathConstants<double>::pi * (50.0 * tb + 120.0 / 30.0 * (1.0 - std::exp (-tb * 30.0)));
-        float kick = (float) (std::tanh (3.0 * std::sin (phase)) * std::exp (-tb * 6.0) * 0.6);
-        juce::ignoreUnused (f);
+        const double phase = 2.0 * juce::MathConstants<double>::pi * (50.0 * tb + 120.0 / 30.0 * (1.0 - std::exp (-tb * 30.0)));
+        const float kick = (float) (std::tanh (3.0 * std::sin (phase)) * std::exp (-tb * 6.0) * 0.6);
         const double th = std::fmod (t + beat / 2, beat);
-        float hat = (rnd.nextFloat() * 2.0f - 1.0f) * (float) std::exp (-th * 60.0) * 0.15f;
+        const float hat = (rnd.nextFloat() * 2.0f - 1.0f) * (float) std::exp (-th * 60.0) * 0.15f;
         b.setSample (0, i, kick + hat);
         b.setSample (1, i, kick + hat);
     }
@@ -39,11 +51,14 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::File out (argc > 1 ? argv[1] : "test_out");
+    const juce::File crowdFile (argc > 2 ? argv[2] : "");
     out.createDirectory();
 
     const double sr = 48000.0;
     const int block = 512;
     VenueSimProcessor proc;
+    FakePlayHead head;
+    proc.setPlayHead (&head);
     proc.setPlayConfigDetails (2, 2, sr, block);
     proc.prepareToPlay (sr, block);
 
@@ -51,28 +66,8 @@ int main (int argc, char** argv)
     juce::WavAudioFormat wav;
     juce::MidiBuffer midi;
 
-    struct Case { int venue, position; float crowd; };
-    const Case cases[] = { { 0, 1, 0.6f }, { 0, 2, 0.6f }, { 0, 0, 0.6f }, { 0, 1, 0.0f }, { 0, 1, 1.0f },
-                           { 1, 1, 0.6f }, { 2, 1, 0.6f }, { 3, 1, 0.6f }, { 4, 1, 0.6f }, { 5, 1, 0.6f }, { 6, 1, 0.6f } };
-
-    for (auto c : cases)
+    auto run = [&] (juce::AudioBuffer<float>& buf)
     {
-        setParam (proc, "venue", (float) c.venue);
-        setParam (proc, "position", (float) c.position);
-        setParam (proc, "crowd", c.crowd);
-        proc.refreshImpulse (true);
-
-        // Let the convolution swap in the new room (it loads on a background thread).
-        juce::AudioBuffer<float> silence (2, block);
-        for (int i = 0; i < 200; ++i)
-        {
-            std::this_thread::sleep_for (std::chrono::milliseconds (5));
-            silence.clear();
-            proc.processBlock (silence, midi);
-        }
-
-        juce::AudioBuffer<float> buf;
-        buf.makeCopyOf (loop);
         juce::AudioBuffer<float> chunk (2, block);
         for (int pos = 0; pos < buf.getNumSamples(); pos += block)
         {
@@ -81,83 +76,164 @@ int main (int argc, char** argv)
             for (int ch = 0; ch < 2; ++ch) chunk.copyFrom (ch, 0, buf, ch, pos, n);
             proc.processBlock (chunk, midi);
             for (int ch = 0; ch < 2; ++ch) buf.copyFrom (ch, pos, chunk, ch, 0, n);
+            head.ppq += n / sr * 150.0 / 60.0;
         }
-
-        auto name = juce::String (venues[c.venue].id) + "_" + positionIds[c.position]
-                  + "_crowd" + juce::String (juce::roundToInt (c.crowd * 100)) + ".wav";
+    };
+    auto settle = [&]
+    {
+        juce::AudioBuffer<float> silence (2, block);
+        for (int i = 0; i < 200; ++i)
+        {
+            std::this_thread::sleep_for (std::chrono::milliseconds (5));
+            silence.clear();
+            proc.processBlock (silence, midi);
+        }
+    };
+    auto save = [&] (const juce::AudioBuffer<float>& buf, const juce::String& name)
+    {
         auto file = out.getChildFile (name);
         file.deleteFile();
         std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (file), sr, 2, 24, {}, 0));
         w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+    };
 
-        std::printf ("%s peak %.2f  tail(4.5-6s) rms %.4f\n", name.toRawUTF8(), buf.getMagnitude (0, buf.getNumSamples()),
-                     buf.getRMSLevel (0, (int) (4.5 * sr), (int) (1.5 * sr)));
+    struct Case { int venue; float distance, side, crowd; };
+    const Case cases[] = { { 0, 0.1f, 0, 0.6f }, { 0, 0.5f, 0, 0.6f }, { 0, 0.9f, 0, 0.6f }, { 0, 0.7f, -0.8f, 0.6f },
+                           { 1, 0.5f, 0, 0.6f }, { 1, 0.9f, 0, 0.6f }, { 2, 0.5f, 0, 0.6f }, { 3, 0.5f, 0, 0.6f },
+                           { 4, 0.1f, 0, 0.6f }, { 4, 0.9f, 0, 0.6f }, { 5, 0.5f, 0, 0.6f }, { 6, 0.5f, 0, 0.6f }, { 7, 0.5f, 0, 0.6f } };
+
+    for (auto c : cases)
+    {
+        setParam (proc, "venue", (float) c.venue);
+        setParam (proc, "distance", c.distance);
+        setParam (proc, "side", c.side);
+        setParam (proc, "crowd", c.crowd);
+        proc.refreshImpulse (true);
+        settle();
+
+        juce::AudioBuffer<float> buf;
+        buf.makeCopyOf (loop);
+        run (buf);
+
+        auto name = juce::String (venues[c.venue].id) + "_d" + juce::String (juce::roundToInt (c.distance * 100))
+                  + "_s" + juce::String (juce::roundToInt (c.side * 100)) + ".wav";
+        save (buf, name);
+        const float l = buf.getRMSLevel (0, 0, (int) (4 * sr)), r = buf.getRMSLevel (1, 0, (int) (4 * sr));
+        std::printf ("%-26s peak %.2f  L/R %.2f  tail rms %.4f\n", name.toRawUTF8(), buf.getMagnitude (0, buf.getNumSamples()),
+                     r > 0 ? l / r : 0.0f, buf.getRMSLevel (0, (int) (4.5 * sr), (int) (1.5 * sr)));
     }
 
-    // A/B: studio mode should give back the input exactly (output knob at 0 dB)
+    // Transport stop: play, then stop. Output should be silent within ~0.2 s
+    {
+        setParam (proc, "venue", 0.0f);
+        setParam (proc, "distance", 0.9f);
+        setParam (proc, "crowdNoise", 1.0f);
+        proc.refreshImpulse (true);
+        settle();
+        juce::AudioBuffer<float> buf;
+        buf.makeCopyOf (loop);
+        buf.setSize (2, (int) (4 * sr), true);
+        run (buf);                                      // playing, 4 s
+        head.playing = false;
+        juce::AudioBuffer<float> after (2, (int) (2 * sr));
+        after.clear();
+        run (after);                                    // stopped: silence in
+        const int at200 = (int) (0.2 * sr);
+        std::printf ("after stop: rms first 0.2 s %.5f, after 0.2 s %.7f (should be 0)\n",
+                     after.getRMSLevel (0, 0, at200), after.getRMSLevel (0, at200, after.getNumSamples() - at200));
+        save (after, "after_stop.wav");
+        head.playing = true;
+        setParam (proc, "crowdNoise", 0.3f);
+    }
+
+    // A/B: studio mode gives back the input exactly
     {
         setParam (proc, "listen", 1.0f);
-        juce::AudioBuffer<float> chunk (2, block);
-        for (int i = 0; i < 40; ++i) { chunk.clear(); proc.processBlock (chunk, midi); }
+        settle();
+        juce::AudioBuffer<float> buf;
+        buf.makeCopyOf (loop);
+        run (buf);
         double err = 0.0;
-        for (int pos = 0; pos + block <= 48000; pos += block)
-        {
-            for (int ch = 0; ch < 2; ++ch) chunk.copyFrom (ch, 0, loop, ch, pos, block);
-            proc.processBlock (chunk, midi);
-            for (int ch = 0; ch < 2; ++ch)
-                for (int i = 0; i < block; ++i)
-                    err = juce::jmax (err, (double) std::abs (chunk.getSample (ch, i) - loop.getSample (ch, pos + i)));
-        }
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < buf.getNumSamples(); ++i)
+                err = juce::jmax (err, (double) std::abs (buf.getSample (ch, i) - loop.getSample (ch, i)));
         std::printf ("studio mode max diff from input: %.6f\n", err);
         setParam (proc, "listen", 0.0f);
     }
+
+    // Your own crowd recording
+    if (crowdFile.existsAsFile())
+    {
+        const bool ok = proc.loadCrowdFile (crowdFile);
+        setParam (proc, "venue", 0.0f);
+        setParam (proc, "distance", 0.5f);
+        setParam (proc, "crowdNoise", 0.5f);
+        proc.refreshImpulse (true);
+        settle();
+        juce::AudioBuffer<float> buf (2, (int) (6 * sr));
+        buf.clear();
+        run (buf);
+        save (buf, "own_crowd_in_warehouse.wav");
+        std::printf ("crowd file loaded %s (%s), rms in room %.4f\n", ok ? "OK" : "FAILED",
+                     proc.getCrowdFileName().toRawUTF8(), buf.getRMSLevel (0, 0, buf.getNumSamples()));
+        setParam (proc, "crowdNoise", 0.3f);
+    }
+
     std::printf ("meter: %.1f LUFS, peak %.1f dB, squash %.1f dB, match %.1f dB\n",
                  proc.meterLufs.load(), proc.meterPeakDb.load(), proc.meterSquashDb.load(), proc.meterMatchDb.load());
 
     // Plugin window snapshots
     juce::PNGImageFormat png;
-    struct Shot { int venue, position, colour; float crowd; bool strobe, studio; double beat; };
-    const Shot shots[] = { { 0, 1, 0, 0.6f, false, false, 16.05 }, { 0, 2, 3, 1.0f, false, false, 16.5 },
-                           { 1, 0, 7, 0.6f, true, false, 17.02 }, { 2, 1, 0, 0.9f, false, false, 18.3 },
-                           { 3, 1, 8, 0.8f, false, false, 21.1 }, { 3, 1, 0, 0.2f, false, true, 22.0 },
-                           { 4, 1, 0, 0.6f, false, false, 16.1 }, { 5, 1, 0, 0.6f, false, false, 16.1 },
-                           { 6, 1, 0, 0.6f, false, false, 16.1 } };
+    struct Shot { int venue; float distance, side; int colour, show, strobe; float darkness, crowd; bool studio; double beat; const char* tag; };
+    const Shot shots[] = {
+        { 0, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, false, 16.05, "classic" },
+        { 0, 0.85f, -0.6f, 2, 1, 0, 0.6f, 0.9f, false, 19.05, "lasers" },
+        { 1, 0.3f, 0.5f, 7, 2, 0, 0.5f, 0.7f, false, 17.1, "scanners" },
+        { 3, 0.5f, 0.0f, 0, 3, 0, 0.3f, 0.8f, false, 16.02, "blinders" },
+        { 4, 0.6f, 0.2f, 1, 4, 3, 0.95f, 0.8f, false, 19.3, "bunker_dark_burst" },
+        { 4, 0.5f, 0.0f, 1, 0, 0, 0.4f, 0.8f, false, 16.1, "bunker_classic" },
+        { 2, 0.5f, 0.0f, 5, 4, 2, 1.0f, 0.9f, false, 16.03, "dark_colour_strobe" },
+        { 5, 0.5f, 0.0f, 0, 0, 0, 0.3f, 0.6f, false, 16.1, "phone" } };
     proc.hostBpm = 150.0;
-    int idx = 0;
     for (auto s : shots)
     {
         setParam (proc, "venue", (float) s.venue);
-        setParam (proc, "position", (float) s.position);
+        setParam (proc, "distance", s.distance);
+        setParam (proc, "side", s.side);
         setParam (proc, "lightColour", (float) s.colour);
+        setParam (proc, "lightShow", (float) s.show);
+        setParam (proc, "strobeMode", (float) s.strobe);
+        setParam (proc, "darkness", s.darkness);
         setParam (proc, "crowd", s.crowd);
-        setParam (proc, "strobe", s.strobe ? 1.0f : 0.0f);
         setParam (proc, "listen", s.studio ? 1.0f : 0.0f);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         dynamic_cast<VenueSimEditor*> (ed.get())->renderFrameForTest (s.beat, true);
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        auto f = out.getChildFile ("gui_" + juce::String (idx++) + "_" + venues[s.venue].id + ".png");
+        auto f = out.getChildFile (juce::String ("gui_") + s.tag + ".png");
         f.deleteFile();
         juce::FileOutputStream os (f);
         png.writeImageToStream (img, os);
     }
 
-    // Animation timing: how long one frame takes to draw (needs to be well under 33 ms)
+    // How long one animation frame takes to draw (should be well under 33 ms)
+    for (int show = 0; show < numLightShows; ++show)
     {
         setParam (proc, "venue", 0.0f);
         setParam (proc, "crowd", 1.0f);
-        setParam (proc, "listen", 0.0f);
+        setParam (proc, "lightShow", (float) show);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         auto* e = dynamic_cast<VenueSimEditor*> (ed.get());
         const double t0 = juce::Time::getMillisecondCounterHiRes();
-        for (int i = 0; i < 30; ++i)
+        for (int i = 0; i < 20; ++i)
         {
             e->renderFrameForTest (16.0 + i * 0.083, true);
             juce::Image img (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
             juce::Graphics g (img);
             ed->paintEntireComponent (g, true);
         }
-        std::printf ("frame draw time: %.1f ms\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 30.0);
+        std::printf ("frame draw time (%s): %.1f ms\n", lightShowNames[show], (juce::Time::getMillisecondCounterHiRes() - t0) / 20.0);
     }
     std::printf ("done\n");
+    proc.setPlayHead (nullptr);
     return 0;
 }
