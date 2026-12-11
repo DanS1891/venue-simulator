@@ -1,5 +1,9 @@
 # Venue Simulator (v0.6)
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-dan189-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/dan189)
+
+If Venue Simulator helps your tracks, you can support it at **[buymeacoffee.com/dan189](https://buymeacoffee.com/dan189)**. Thank you!
+
 A VST3 plugin for Ableton. Pick a venue, see it, and hear your track as if it's
 playing there: through a big PA, in that room, from where you're standing. The
 lights, the DJ and the crowd move in time with Ableton's tempo (with a few people
@@ -90,3 +94,7 @@ remembers where the file is on your computer. Save one as
 (click BUILT-IN to switch back).
 
 Upload any changed files to GitHub and it rebuilds automatically.
+
+## Credits
+
+Built with [JUCE](https://juce.com) (JUCE 8, Starter licence).

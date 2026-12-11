@@ -81,6 +81,7 @@ private:
     void paintPanel (juce::Graphics&);
     void layoutContent();
     juce::ComboBox sizeBox;
+    juce::TextButton supportButton { "BUY ME A COFFEE" };
     bool constructed = false;
 
     VenueScene scene;

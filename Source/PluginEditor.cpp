@@ -440,6 +440,12 @@ VenueSimEditor::VenueSimEditor (VenueSimProcessor& p)
     animMode = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("animMode", 0));
     animBox.setSelectedItemIndex (animMode, juce::dontSendNotification);
 
+    // ---- support link
+    supportButton.setTooltip ("Enjoying Venue Simulator? You can support it at buymeacoffee.com/dan189 (opens your browser)");
+    supportButton.onClick = [] { juce::URL ("https://buymeacoffee.com/dan189").launchInDefaultBrowser(); };
+    supportButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xffffdd00));
+    addAndMakeVisible (supportButton);
+
     // ---- window size
     sizeBox.addItemList ({ "75%", "100%", "125%", "150%" }, 1);
     sizeBox.setTooltip ("Window size. You can also drag the bottom-right corner");
@@ -806,6 +812,8 @@ void VenueSimEditor::layoutContent()
     animBox.setBounds (486, sceneH + 282, 150, 26);
     cpuLabel.setBounds (760, baseH - 28, 258, 20);
     sizeBox.setBounds (646, sceneH + 282, 90, 26);
+    supportButton.setBounds (746, sceneH + 282, 80, 26);
+    supportButton.setButtonText ("SUPPORT");
     routeBox.setBounds (m, sceneH + 170, 140, 26);
     speedBox.setBounds (170, sceneH + 170, 140, 26);
     streetBox.setBounds (m, sceneH + 226, 140, 26);
