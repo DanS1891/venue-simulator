@@ -23,7 +23,14 @@ jobs:
           path: build/VenueSim_artefacts/Release/VST3/
 
   macos:
-    runs-on: macos-15-intel
+    # Two kinds of Mac runner: GitHub sometimes has no free machine of one kind.
+    # Both build the same universal (Apple Silicon + Intel) plugin; either download is fine.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -66,5 +73,5 @@ jobs:
       - name: Upload the plugin
         uses: actions/upload-artifact@v4
         with:
-          name: Venue-Simulator-Mac
+          name: Venue-Simulator-Mac-built-on-${{ matrix.runner }}
           path: Venue-Simulator-Mac.zip
