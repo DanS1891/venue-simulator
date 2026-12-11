@@ -506,7 +506,7 @@ void VenueSimProcessor::processBlockInternal (juce::AudioBuffer<float>& buffer, 
     //    the nearer speaker stack is louder.
     const float distance = v.checkMode ? 0.5f : getDistance();
     const float sideAmt = v.checkMode ? 0.0f : getSide();
-    widthSmooth.setTargetValue (v.width * (v.checkMode ? 1.0f : 1.0f - 0.45f * distance));
+    widthSmooth.setTargetValue (v.width * (v.checkMode ? 1.0f : 1.0f - 0.3f * distance));
     balanceLSmooth.setTargetValue (1.0f - 0.45f * juce::jmax (0.0f, sideAmt));
     balanceRSmooth.setTargetValue (1.0f - 0.45f * juce::jmax (0.0f, -sideAmt));
     {
