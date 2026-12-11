@@ -60,6 +60,15 @@ room, so your kick stays centred.
 9. In the browser under **Plug-Ins**, drag **Venue Simulator** onto your Master,
    as the last device.
 
+## Mac version
+
+Every build also makes **Venue-Simulator-Mac** (a universal Audio Unit + VST3 for
+Apple Silicon and Intel Macs). Download it from the same Actions run, unzip it, and
+follow README-INSTALL.txt inside. In short: copy the `.component` to
+`~/Library/Audio/Plug-Ins/Components/` and the `.vst3` to `~/Library/Audio/Plug-Ins/VST3/`,
+run the one `xattr` command it gives you in Terminal (the plugin isn't from the
+App Store, so macOS blocks it until you do), then rescan in Ableton.
+
 ## Using it
 
 - Listen only. Don't mix into it, and switch it off before you export.

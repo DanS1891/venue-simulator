@@ -38,11 +38,18 @@ set(VENUESIM_LIBS
     juce::juce_audio_utils
     juce::juce_dsp)
 
+# Windows: VST3. Mac: VST3 + Audio Unit (Ableton on Mac can load either).
+set(VENUESIM_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND VENUESIM_FORMATS AU)
+endif()
+
 juce_add_plugin(VenueSim
     COMPANY_NAME "Dan Shaw"
+    BUNDLE_ID com.danshaw.venuesimulator
     PLUGIN_MANUFACTURER_CODE Dshw
     PLUGIN_CODE Vnsm
-    FORMATS VST3 Standalone
+    FORMATS ${VENUESIM_FORMATS}
     PRODUCT_NAME "Venue Simulator"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE

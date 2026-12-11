@@ -21,3 +21,50 @@ jobs:
         with:
           name: Venue-Simulator-VST3-Windows
           path: build/VenueSim_artefacts/Release/VST3/
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: "Configure (universal: Apple Silicon + Intel)"
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build VST3 and Audio Unit
+        run: cmake --build build --config Release --target VenueSim_VST3 VenueSim_AU --parallel 4
+
+      - name: Sign (ad-hoc) and package
+        run: |
+          ART=build/VenueSim_artefacts/Release
+          ls -R "$ART" | head -40
+          codesign --force --deep --sign - "$ART/VST3/Venue Simulator.vst3"
+          codesign --force --deep --sign - "$ART/AU/Venue Simulator.component"
+          mkdir -p dist
+          ditto "$ART/VST3/Venue Simulator.vst3" "dist/Venue Simulator.vst3"
+          ditto "$ART/AU/Venue Simulator.component" "dist/Venue Simulator.component"
+          lipo -info "dist/Venue Simulator.vst3/Contents/MacOS/Venue Simulator"
+          cat > dist/README-INSTALL.txt <<'TXT'
+          Venue Simulator for Mac
+
+          1. Copy "Venue Simulator.component" to:  ~/Library/Audio/Plug-Ins/Components/
+             and "Venue Simulator.vst3"       to:  ~/Library/Audio/Plug-Ins/VST3/
+             (In Finder: Go > Go to Folder..., paste the path.)
+
+          2. This plugin isn't from the App Store, so macOS blocks it the first time.
+             Open Terminal and paste this one line, then press Enter:
+
+             xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Venue Simulator.component" ~/Library/Audio/Plug-Ins/VST3/"Venue Simulator.vst3"
+
+          3. Ableton: Settings > Plug-Ins. Turn on "Use Audio Units v2" (and/or VST3 System Folders),
+             then click Rescan.
+          TXT
+          ditto -c -k --sequesterRsrc dist Venue-Simulator-Mac.zip
+
+      - name: Upload the plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: Venue-Simulator-Mac
+          path: Venue-Simulator-Mac.zip
